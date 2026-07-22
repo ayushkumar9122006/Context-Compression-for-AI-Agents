@@ -1,4 +1,4 @@
-<<<<<<< HEAD
+
 # Context Compression for AI Agents (Graph Memory Module)
 
 This repo contains a small, runnable reference implementation of a **graph-based memory + context compression module** for chat agents.
