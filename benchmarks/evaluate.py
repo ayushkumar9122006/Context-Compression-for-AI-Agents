@@ -135,8 +135,8 @@ def _table(rows: list[dict], cols: list[str]) -> str:
         return "-" if v is None else str(v)
 
     widths = [max(len(c), *(len(cell(r[c])) for r in rows)) for c in cols]
-    head = "  ".join(c.ljust(w) for c, w in zip(cols, widths))
-    body = ["  ".join(cell(r[c]).ljust(w) for c, w in zip(cols, widths)) for r in rows]
+    head = "  ".join(c.ljust(w) for c, w in zip(cols, widths, strict=True))
+    body = ["  ".join(cell(r[c]).ljust(w) for c, w in zip(cols, widths, strict=True)) for r in rows]
     return "\n".join([head, "-" * len(head), *body])
 
 
@@ -166,7 +166,7 @@ def main() -> None:
         with (args.output / "quality.csv").open("w", newline="", encoding="utf-8") as fh:
             fields = ["dataset", "scenario", "category", "method", "turns", "original_tokens",
                       "context_tokens", "reduction_pct", "ratio", *QUALITY, "false_memories"]
-            w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
+            w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore", lineterminator="\n")
             w.writeheader()
             for name in ("core", "stress", "long"):
                 for r in res[name]["scenarios"]:

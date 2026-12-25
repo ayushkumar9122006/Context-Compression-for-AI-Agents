@@ -1,0 +1,3997 @@
+{
+ "environment": {
+  "python": "3.13.18",
+  "tokenizer": "tiktoken:o200k_base",
+  "memory_package": "graph_memory",
+  "generator_seed": 7
+ },
+ "core": {
+  "aggregate": [
+   {
+    "method": "full_history",
+    "scenarios": 11,
+    "original_tokens": 1389,
+    "context_tokens": 1389,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 2
+   },
+   {
+    "method": "recent_6",
+    "scenarios": 11,
+    "original_tokens": 1389,
+    "context_tokens": 916,
+    "reduction_pct": 34.1,
+    "ratio": 1.52,
+    "retention": 0.701,
+    "entity_recall": 0.889,
+    "relation_retention": 0.933,
+    "update_accuracy": 0.0,
+    "query_hit3": 0.773,
+    "false_memories": 2
+   },
+   {
+    "method": "truncate",
+    "scenarios": 11,
+    "original_tokens": 1389,
+    "context_tokens": 523,
+    "reduction_pct": 62.3,
+    "ratio": 2.66,
+    "retention": 0.425,
+    "entity_recall": 0.824,
+    "relation_retention": 0.733,
+    "update_accuracy": 0.5,
+    "query_hit3": 0.409,
+    "false_memories": 1
+   },
+   {
+    "method": "extractive",
+    "scenarios": 11,
+    "original_tokens": 1389,
+    "context_tokens": 510,
+    "reduction_pct": 63.3,
+    "ratio": 2.72,
+    "retention": 0.589,
+    "entity_recall": 0.815,
+    "relation_retention": 0.533,
+    "update_accuracy": 0.25,
+    "query_hit3": 0.606,
+    "false_memories": 1
+   },
+   {
+    "method": "graph_memory",
+    "scenarios": 11,
+    "original_tokens": 1389,
+    "context_tokens": 527,
+    "reduction_pct": 62.1,
+    "ratio": 2.64,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": 1.0,
+    "query_hit3": 0.955,
+    "false_memories": 0
+   }
+  ],
+  "scenarios": [
+   {
+    "scenario": "short_profile",
+    "category": "short",
+    "method": "full_history",
+    "turns": 4,
+    "original_tokens": 69,
+    "context_tokens": 69,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      5,
+      5
+     ],
+     "relation_retention": [
+      2,
+      2
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "short_profile",
+    "category": "short",
+    "method": "recent_6",
+    "turns": 4,
+    "original_tokens": 69,
+    "context_tokens": 69,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      5,
+      5
+     ],
+     "relation_retention": [
+      2,
+      2
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "short_profile",
+    "category": "short",
+    "method": "truncate",
+    "turns": 4,
+    "original_tokens": 69,
+    "context_tokens": 49,
+    "reduction_pct": 29.0,
+    "ratio": 1.41,
+    "retention": 0.8,
+    "entity_recall": 0.75,
+    "relation_retention": 0.5,
+    "update_accuracy": null,
+    "query_hit3": 0.5,
+    "false_memories": 0,
+    "missed": [
+     "employer"
+    ],
+    "counts": {
+     "retention": [
+      4,
+      5
+     ],
+     "relation_retention": [
+      1,
+      2
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "short_profile",
+    "category": "short",
+    "method": "extractive",
+    "turns": 4,
+    "original_tokens": 69,
+    "context_tokens": 48,
+    "reduction_pct": 30.4,
+    "ratio": 1.44,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      5,
+      5
+     ],
+     "relation_retention": [
+      2,
+      2
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "short_profile",
+    "category": "short",
+    "method": "graph_memory",
+    "turns": 4,
+    "original_tokens": 69,
+    "context_tokens": 50,
+    "reduction_pct": 27.5,
+    "ratio": 1.38,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 0.5,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      5,
+      5
+     ],
+     "relation_retention": [
+      2,
+      2
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "travel_planning",
+    "category": "long",
+    "method": "full_history",
+    "turns": 12,
+    "original_tokens": 315,
+    "context_tokens": 315,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      7,
+      7
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "travel_planning",
+    "category": "long",
+    "method": "recent_6",
+    "turns": 12,
+    "original_tokens": 315,
+    "context_tokens": 120,
+    "reduction_pct": 61.9,
+    "ratio": 2.62,
+    "retention": 0.14285714285714285,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": 0.0,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "budget",
+     "allergy",
+     "shellfish",
+     "pace",
+     "max_act",
+     "meeting"
+    ],
+    "counts": {
+     "retention": [
+      1,
+      7
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "travel_planning",
+    "category": "long",
+    "method": "truncate",
+    "turns": 12,
+    "original_tokens": 315,
+    "context_tokens": 75,
+    "reduction_pct": 76.2,
+    "ratio": 4.2,
+    "retention": 0.0,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": 0.0,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "budget",
+     "allergy",
+     "shellfish",
+     "pace",
+     "max_act",
+     "meeting",
+     "hotel"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      7
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "travel_planning",
+    "category": "long",
+    "method": "extractive",
+    "turns": 12,
+    "original_tokens": 315,
+    "context_tokens": 73,
+    "reduction_pct": 76.8,
+    "ratio": 4.32,
+    "retention": 0.42857142857142855,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": 0.0,
+    "query_hit3": 0.6666666666666666,
+    "false_memories": 0,
+    "missed": [
+     "allergy",
+     "shellfish",
+     "pace",
+     "max_act"
+    ],
+    "counts": {
+     "retention": [
+      3,
+      7
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "travel_planning",
+    "category": "long",
+    "method": "graph_memory",
+    "turns": 12,
+    "original_tokens": 315,
+    "context_tokens": 75,
+    "reduction_pct": 76.2,
+    "ratio": 4.2,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": 1.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      7,
+      7
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      1,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "repeated_facts",
+    "category": "repeated",
+    "method": "full_history",
+    "turns": 8,
+    "original_tokens": 93,
+    "context_tokens": 93,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      3,
+      3
+     ],
+     "relation_retention": [
+      1,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "repeated_facts",
+    "category": "repeated",
+    "method": "recent_6",
+    "turns": 8,
+    "original_tokens": 93,
+    "context_tokens": 71,
+    "reduction_pct": 23.7,
+    "ratio": 1.31,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      3,
+      3
+     ],
+     "relation_retention": [
+      1,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "repeated_facts",
+    "category": "repeated",
+    "method": "truncate",
+    "turns": 8,
+    "original_tokens": 93,
+    "context_tokens": 31,
+    "reduction_pct": 66.7,
+    "ratio": 3.0,
+    "retention": 0.6666666666666666,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "diet"
+    ],
+    "counts": {
+     "retention": [
+      2,
+      3
+     ],
+     "relation_retention": [
+      1,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "repeated_facts",
+    "category": "repeated",
+    "method": "extractive",
+    "turns": 8,
+    "original_tokens": 93,
+    "context_tokens": 30,
+    "reduction_pct": 67.7,
+    "ratio": 3.1,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      3,
+      3
+     ],
+     "relation_retention": [
+      1,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "repeated_facts",
+    "category": "repeated",
+    "method": "graph_memory",
+    "turns": 8,
+    "original_tokens": 93,
+    "context_tokens": 31,
+    "reduction_pct": 66.7,
+    "ratio": 3.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      3,
+      3
+     ],
+     "relation_retention": [
+      1,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "job_change",
+    "category": "contradictory",
+    "method": "full_history",
+    "turns": 6,
+    "original_tokens": 101,
+    "context_tokens": 101,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      3,
+      3
+     ],
+     "relation_retention": [
+      2,
+      2
+     ],
+     "update_accuracy": [
+      0,
+      2
+     ]
+    }
+   },
+   {
+    "scenario": "job_change",
+    "category": "contradictory",
+    "method": "recent_6",
+    "turns": 6,
+    "original_tokens": 101,
+    "context_tokens": 101,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      3,
+      3
+     ],
+     "relation_retention": [
+      2,
+      2
+     ],
+     "update_accuracy": [
+      0,
+      2
+     ]
+    }
+   },
+   {
+    "scenario": "job_change",
+    "category": "contradictory",
+    "method": "truncate",
+    "turns": 6,
+    "original_tokens": 101,
+    "context_tokens": 38,
+    "reduction_pct": 62.4,
+    "ratio": 2.66,
+    "retention": 0.6666666666666666,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": 1.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [
+     "role"
+    ],
+    "counts": {
+     "retention": [
+      2,
+      3
+     ],
+     "relation_retention": [
+      2,
+      2
+     ],
+     "update_accuracy": [
+      2,
+      2
+     ]
+    }
+   },
+   {
+    "scenario": "job_change",
+    "category": "contradictory",
+    "method": "extractive",
+    "turns": 6,
+    "original_tokens": 101,
+    "context_tokens": 37,
+    "reduction_pct": 63.4,
+    "ratio": 2.73,
+    "retention": 0.3333333333333333,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": 0.0,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "employer",
+     "location"
+    ],
+    "counts": {
+     "retention": [
+      1,
+      3
+     ],
+     "relation_retention": [
+      0,
+      2
+     ],
+     "update_accuracy": [
+      0,
+      2
+     ]
+    }
+   },
+   {
+    "scenario": "job_change",
+    "category": "contradictory",
+    "method": "graph_memory",
+    "turns": 6,
+    "original_tokens": 101,
+    "context_tokens": 39,
+    "reduction_pct": 61.4,
+    "ratio": 2.59,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": 1.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      3,
+      3
+     ],
+     "relation_retention": [
+      2,
+      2
+     ],
+     "update_accuracy": [
+      2,
+      2
+     ]
+    }
+   },
+   {
+    "scenario": "preference_update",
+    "category": "updated_preferences",
+    "method": "full_history",
+    "turns": 10,
+    "original_tokens": 93,
+    "context_tokens": 93,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      4,
+      4
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      2
+     ]
+    }
+   },
+   {
+    "scenario": "preference_update",
+    "category": "updated_preferences",
+    "method": "recent_6",
+    "turns": 10,
+    "original_tokens": 93,
+    "context_tokens": 55,
+    "reduction_pct": 40.9,
+    "ratio": 1.69,
+    "retention": 0.5,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [
+     "mornings",
+     "allergy"
+    ],
+    "counts": {
+     "retention": [
+      2,
+      4
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      2
+     ]
+    }
+   },
+   {
+    "scenario": "preference_update",
+    "category": "updated_preferences",
+    "method": "truncate",
+    "turns": 10,
+    "original_tokens": 93,
+    "context_tokens": 59,
+    "reduction_pct": 36.6,
+    "ratio": 1.58,
+    "retention": 0.5,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [
+     "mornings",
+     "allergy"
+    ],
+    "counts": {
+     "retention": [
+      2,
+      4
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      2
+     ]
+    }
+   },
+   {
+    "scenario": "preference_update",
+    "category": "updated_preferences",
+    "method": "extractive",
+    "turns": 10,
+    "original_tokens": 93,
+    "context_tokens": 57,
+    "reduction_pct": 38.7,
+    "ratio": 1.63,
+    "retention": 0.25,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [
+     "mornings",
+     "allergy",
+     "budget"
+    ],
+    "counts": {
+     "retention": [
+      1,
+      4
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      2
+     ]
+    }
+   },
+   {
+    "scenario": "preference_update",
+    "category": "updated_preferences",
+    "method": "graph_memory",
+    "turns": 10,
+    "original_tokens": 93,
+    "context_tokens": 59,
+    "reduction_pct": 36.6,
+    "ratio": 1.58,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": 1.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      4,
+      4
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      2,
+      2
+     ]
+    }
+   },
+   {
+    "scenario": "team_and_project",
+    "category": "multi_entity",
+    "method": "full_history",
+    "turns": 8,
+    "original_tokens": 117,
+    "context_tokens": 117,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      8,
+      8
+     ],
+     "relation_retention": [
+      6,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "team_and_project",
+    "category": "multi_entity",
+    "method": "recent_6",
+    "turns": 8,
+    "original_tokens": 117,
+    "context_tokens": 84,
+    "reduction_pct": 28.2,
+    "ratio": 1.39,
+    "retention": 0.75,
+    "entity_recall": 1.0,
+    "relation_retention": 0.6666666666666666,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [
+     "rahul_job",
+     "alex_job"
+    ],
+    "counts": {
+     "retention": [
+      6,
+      8
+     ],
+     "relation_retention": [
+      4,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "team_and_project",
+    "category": "multi_entity",
+    "method": "truncate",
+    "turns": 8,
+    "original_tokens": 117,
+    "context_tokens": 64,
+    "reduction_pct": 45.3,
+    "ratio": 1.83,
+    "retention": 0.375,
+    "entity_recall": 0.6666666666666666,
+    "relation_retention": 0.16666666666666666,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "rahul_job",
+     "alex_job",
+     "alex_employer",
+     "atlas_faiss",
+     "atlas_pg"
+    ],
+    "counts": {
+     "retention": [
+      3,
+      8
+     ],
+     "relation_retention": [
+      1,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "team_and_project",
+    "category": "multi_entity",
+    "method": "extractive",
+    "turns": 8,
+    "original_tokens": 117,
+    "context_tokens": 61,
+    "reduction_pct": 47.9,
+    "ratio": 1.92,
+    "retention": 0.75,
+    "entity_recall": 0.8333333333333334,
+    "relation_retention": 0.6666666666666666,
+    "update_accuracy": null,
+    "query_hit3": 0.5,
+    "false_memories": 0,
+    "missed": [
+     "alex_employer",
+     "course"
+    ],
+    "counts": {
+     "retention": [
+      6,
+      8
+     ],
+     "relation_retention": [
+      4,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "team_and_project",
+    "category": "multi_entity",
+    "method": "graph_memory",
+    "turns": 8,
+    "original_tokens": 117,
+    "context_tokens": 65,
+    "reduction_pct": 44.4,
+    "ratio": 1.8,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      8,
+      8
+     ],
+     "relation_retention": [
+      6,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "career_history",
+    "category": "historical",
+    "method": "full_history",
+    "turns": 8,
+    "original_tokens": 123,
+    "context_tokens": 123,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      7,
+      7
+     ],
+     "relation_retention": [
+      1,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "career_history",
+    "category": "historical",
+    "method": "recent_6",
+    "turns": 8,
+    "original_tokens": 123,
+    "context_tokens": 102,
+    "reduction_pct": 17.1,
+    "ratio": 1.21,
+    "retention": 0.7142857142857143,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [
+     "student",
+     "education"
+    ],
+    "counts": {
+     "retention": [
+      5,
+      7
+     ],
+     "relation_retention": [
+      1,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "career_history",
+    "category": "historical",
+    "method": "truncate",
+    "turns": 8,
+    "original_tokens": 123,
+    "context_tokens": 49,
+    "reduction_pct": 60.2,
+    "ratio": 2.51,
+    "retention": 0.42857142857142855,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [
+     "student",
+     "education",
+     "project",
+     "difficulty"
+    ],
+    "counts": {
+     "retention": [
+      3,
+      7
+     ],
+     "relation_retention": [
+      1,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "career_history",
+    "category": "historical",
+    "method": "extractive",
+    "turns": 8,
+    "original_tokens": 123,
+    "context_tokens": 48,
+    "reduction_pct": 61.0,
+    "ratio": 2.56,
+    "retention": 0.5714285714285714,
+    "entity_recall": 0.5,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "student",
+     "goal",
+     "past_employer"
+    ],
+    "counts": {
+     "retention": [
+      4,
+      7
+     ],
+     "relation_retention": [
+      0,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "career_history",
+    "category": "historical",
+    "method": "graph_memory",
+    "turns": 8,
+    "original_tokens": 123,
+    "context_tokens": 49,
+    "reduction_pct": 60.2,
+    "ratio": 2.51,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      7,
+      7
+     ],
+     "relation_retention": [
+      1,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "needle_in_chatter",
+    "category": "irrelevant",
+    "method": "full_history",
+    "turns": 10,
+    "original_tokens": 205,
+    "context_tokens": 205,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 1,
+    "missed": [],
+    "counts": {
+     "retention": [
+      1,
+      1
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "needle_in_chatter",
+    "category": "irrelevant",
+    "method": "recent_6",
+    "turns": 10,
+    "original_tokens": 205,
+    "context_tokens": 95,
+    "reduction_pct": 53.7,
+    "ratio": 2.16,
+    "retention": 0.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 1,
+    "missed": [
+     "lactose"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      1
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "needle_in_chatter",
+    "category": "irrelevant",
+    "method": "truncate",
+    "turns": 10,
+    "original_tokens": 205,
+    "context_tokens": 24,
+    "reduction_pct": 88.3,
+    "ratio": 8.54,
+    "retention": 0.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 1,
+    "missed": [
+     "lactose"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      1
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "needle_in_chatter",
+    "category": "irrelevant",
+    "method": "extractive",
+    "turns": 10,
+    "original_tokens": 205,
+    "context_tokens": 23,
+    "reduction_pct": 88.8,
+    "ratio": 8.91,
+    "retention": 0.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "lactose"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      1
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "needle_in_chatter",
+    "category": "irrelevant",
+    "method": "graph_memory",
+    "turns": 10,
+    "original_tokens": 205,
+    "context_tokens": 24,
+    "reduction_pct": 88.3,
+    "ratio": 8.54,
+    "retention": 1.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      1,
+      1
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "trip_expenses",
+    "category": "numerical",
+    "method": "full_history",
+    "turns": 8,
+    "original_tokens": 128,
+    "context_tokens": 128,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      5,
+      5
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "trip_expenses",
+    "category": "numerical",
+    "method": "recent_6",
+    "turns": 8,
+    "original_tokens": 128,
+    "context_tokens": 74,
+    "reduction_pct": 42.2,
+    "ratio": 1.73,
+    "retention": 0.6,
+    "entity_recall": 0.0,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 0.5,
+    "false_memories": 0,
+    "missed": [
+     "budget",
+     "days"
+    ],
+    "counts": {
+     "retention": [
+      3,
+      5
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "trip_expenses",
+    "category": "numerical",
+    "method": "truncate",
+    "turns": 8,
+    "original_tokens": 128,
+    "context_tokens": 61,
+    "reduction_pct": 52.3,
+    "ratio": 2.1,
+    "retention": 0.4,
+    "entity_recall": 0.0,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 0.5,
+    "false_memories": 0,
+    "missed": [
+     "budget",
+     "flights",
+     "days"
+    ],
+    "counts": {
+     "retention": [
+      2,
+      5
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "trip_expenses",
+    "category": "numerical",
+    "method": "extractive",
+    "turns": 8,
+    "original_tokens": 128,
+    "context_tokens": 60,
+    "reduction_pct": 53.1,
+    "ratio": 2.13,
+    "retention": 0.4,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 0.5,
+    "false_memories": 0,
+    "missed": [
+     "budget",
+     "train",
+     "days"
+    ],
+    "counts": {
+     "retention": [
+      2,
+      5
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "trip_expenses",
+    "category": "numerical",
+    "method": "graph_memory",
+    "turns": 8,
+    "original_tokens": 128,
+    "context_tokens": 62,
+    "reduction_pct": 51.6,
+    "ratio": 2.06,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      5,
+      5
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "schedule",
+    "category": "temporal",
+    "method": "full_history",
+    "turns": 6,
+    "original_tokens": 93,
+    "context_tokens": 93,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      3,
+      3
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "schedule",
+    "category": "temporal",
+    "method": "recent_6",
+    "turns": 6,
+    "original_tokens": 93,
+    "context_tokens": 93,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      3,
+      3
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "schedule",
+    "category": "temporal",
+    "method": "truncate",
+    "turns": 6,
+    "original_tokens": 93,
+    "context_tokens": 54,
+    "reduction_pct": 41.9,
+    "ratio": 1.72,
+    "retention": 0.3333333333333333,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": 1.0,
+    "query_hit3": 0.5,
+    "false_memories": 0,
+    "missed": [
+     "berlin",
+     "munich"
+    ],
+    "counts": {
+     "retention": [
+      1,
+      3
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      1,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "schedule",
+    "category": "temporal",
+    "method": "extractive",
+    "turns": 6,
+    "original_tokens": 93,
+    "context_tokens": 54,
+    "reduction_pct": 41.9,
+    "ratio": 1.72,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": 1.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      3,
+      3
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      1,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "schedule",
+    "category": "temporal",
+    "method": "graph_memory",
+    "turns": 6,
+    "original_tokens": 93,
+    "context_tokens": 54,
+    "reduction_pct": 41.9,
+    "ratio": 1.72,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": 1.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      3,
+      3
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      1,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "multi_value_health",
+    "category": "constraints",
+    "method": "full_history",
+    "turns": 4,
+    "original_tokens": 52,
+    "context_tokens": 52,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 1,
+    "missed": [],
+    "counts": {
+     "retention": [
+      4,
+      4
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "multi_value_health",
+    "category": "constraints",
+    "method": "recent_6",
+    "turns": 4,
+    "original_tokens": 52,
+    "context_tokens": 52,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 1,
+    "missed": [],
+    "counts": {
+     "retention": [
+      4,
+      4
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "multi_value_health",
+    "category": "constraints",
+    "method": "truncate",
+    "turns": 4,
+    "original_tokens": 52,
+    "context_tokens": 19,
+    "reduction_pct": 63.5,
+    "ratio": 2.74,
+    "retention": 0.5,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "peanut",
+     "shellfish"
+    ],
+    "counts": {
+     "retention": [
+      2,
+      4
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "multi_value_health",
+    "category": "constraints",
+    "method": "extractive",
+    "turns": 4,
+    "original_tokens": 52,
+    "context_tokens": 19,
+    "reduction_pct": 63.5,
+    "ratio": 2.74,
+    "retention": 0.75,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 1,
+    "missed": [
+     "latex"
+    ],
+    "counts": {
+     "retention": [
+      3,
+      4
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "multi_value_health",
+    "category": "constraints",
+    "method": "graph_memory",
+    "turns": 4,
+    "original_tokens": 52,
+    "context_tokens": 19,
+    "reduction_pct": 63.5,
+    "ratio": 2.74,
+    "retention": 1.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      4,
+      4
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   }
+  ]
+ },
+ "stress": {
+  "aggregate": [
+   {
+    "method": "full_history",
+    "scenarios": 8,
+    "original_tokens": 517,
+    "context_tokens": 517,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 0
+   },
+   {
+    "method": "recent_6",
+    "scenarios": 8,
+    "original_tokens": 517,
+    "context_tokens": 517,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 0
+   },
+   {
+    "method": "truncate",
+    "scenarios": 8,
+    "original_tokens": 517,
+    "context_tokens": 54,
+    "reduction_pct": 89.6,
+    "ratio": 9.57,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": 0.0,
+    "query_hit3": 0.125,
+    "false_memories": 0
+   },
+   {
+    "method": "extractive",
+    "scenarios": 8,
+    "original_tokens": 517,
+    "context_tokens": 30,
+    "reduction_pct": 94.2,
+    "ratio": 17.23,
+    "retention": 0.025,
+    "entity_recall": 0.1,
+    "relation_retention": 0.0,
+    "update_accuracy": 0.0,
+    "query_hit3": 0.0,
+    "false_memories": 0
+   },
+   {
+    "method": "graph_memory",
+    "scenarios": 8,
+    "original_tokens": 517,
+    "context_tokens": 58,
+    "reduction_pct": 88.8,
+    "ratio": 8.91,
+    "retention": 0.05,
+    "entity_recall": 0.2,
+    "relation_retention": 0.0,
+    "update_accuracy": 0.0,
+    "query_hit3": 0.062,
+    "false_memories": 0
+   }
+  ],
+  "scenarios": [
+   {
+    "scenario": "s_health",
+    "category": "constraints",
+    "method": "full_history",
+    "turns": 4,
+    "original_tokens": 75,
+    "context_tokens": 75,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      2,
+      2
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_health",
+    "category": "constraints",
+    "method": "recent_6",
+    "turns": 4,
+    "original_tokens": 75,
+    "context_tokens": 75,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      2,
+      2
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_health",
+    "category": "constraints",
+    "method": "truncate",
+    "turns": 4,
+    "original_tokens": 75,
+    "context_tokens": 6,
+    "reduction_pct": 92.0,
+    "ratio": 12.5,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [
+     "shellfish",
+     "mia_gluten"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      2
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_health",
+    "category": "constraints",
+    "method": "extractive",
+    "turns": 4,
+    "original_tokens": 75,
+    "context_tokens": 0,
+    "reduction_pct": 100.0,
+    "ratio": null,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "shellfish",
+     "mia_gluten"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      2
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_health",
+    "category": "constraints",
+    "method": "graph_memory",
+    "turns": 4,
+    "original_tokens": 75,
+    "context_tokens": 6,
+    "reduction_pct": 92.0,
+    "ratio": 12.5,
+    "retention": 0.0,
+    "entity_recall": 1.0,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "shellfish",
+     "mia_gluten"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      2
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_job",
+    "category": "contradictory",
+    "method": "full_history",
+    "turns": 4,
+    "original_tokens": 56,
+    "context_tokens": 56,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      1,
+      1
+     ],
+     "relation_retention": [
+      1,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "s_job",
+    "category": "contradictory",
+    "method": "recent_6",
+    "turns": 4,
+    "original_tokens": 56,
+    "context_tokens": 56,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      1,
+      1
+     ],
+     "relation_retention": [
+      1,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "s_job",
+    "category": "contradictory",
+    "method": "truncate",
+    "turns": 4,
+    "original_tokens": 56,
+    "context_tokens": 4,
+    "reduction_pct": 92.9,
+    "ratio": 14.0,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": 0.0,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "new_job"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      1
+     ],
+     "relation_retention": [
+      0,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "s_job",
+    "category": "contradictory",
+    "method": "extractive",
+    "turns": 4,
+    "original_tokens": 56,
+    "context_tokens": 4,
+    "reduction_pct": 92.9,
+    "ratio": 14.0,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": 0.0,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "new_job"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      1
+     ],
+     "relation_retention": [
+      0,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "s_job",
+    "category": "contradictory",
+    "method": "graph_memory",
+    "turns": 4,
+    "original_tokens": 56,
+    "context_tokens": 5,
+    "reduction_pct": 91.1,
+    "ratio": 11.2,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": 0.0,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "new_job"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      1
+     ],
+     "relation_retention": [
+      0,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "s_move",
+    "category": "temporal",
+    "method": "full_history",
+    "turns": 4,
+    "original_tokens": 53,
+    "context_tokens": 53,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      2,
+      2
+     ],
+     "relation_retention": [
+      1,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_move",
+    "category": "temporal",
+    "method": "recent_6",
+    "turns": 4,
+    "original_tokens": 53,
+    "context_tokens": 53,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      2,
+      2
+     ],
+     "relation_retention": [
+      1,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_move",
+    "category": "temporal",
+    "method": "truncate",
+    "turns": 4,
+    "original_tokens": 53,
+    "context_tokens": 4,
+    "reduction_pct": 92.5,
+    "ratio": 13.25,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "porto",
+     "paperwork"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      2
+     ],
+     "relation_retention": [
+      0,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_move",
+    "category": "temporal",
+    "method": "extractive",
+    "turns": 4,
+    "original_tokens": 53,
+    "context_tokens": 0,
+    "reduction_pct": 100.0,
+    "ratio": null,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "porto",
+     "paperwork"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      2
+     ],
+     "relation_retention": [
+      0,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_move",
+    "category": "temporal",
+    "method": "graph_memory",
+    "turns": 4,
+    "original_tokens": 53,
+    "context_tokens": 5,
+    "reduction_pct": 90.6,
+    "ratio": 10.6,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "porto",
+     "paperwork"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      2
+     ],
+     "relation_retention": [
+      0,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_stack",
+    "category": "multi_entity",
+    "method": "full_history",
+    "turns": 4,
+    "original_tokens": 71,
+    "context_tokens": 71,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      3,
+      3
+     ],
+     "relation_retention": [
+      3,
+      3
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_stack",
+    "category": "multi_entity",
+    "method": "recent_6",
+    "turns": 4,
+    "original_tokens": 71,
+    "context_tokens": 71,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      3,
+      3
+     ],
+     "relation_retention": [
+      3,
+      3
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_stack",
+    "category": "multi_entity",
+    "method": "truncate",
+    "turns": 4,
+    "original_tokens": 71,
+    "context_tokens": 5,
+    "reduction_pct": 93.0,
+    "ratio": 14.2,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "spark",
+     "fastapi",
+     "dana"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      3
+     ],
+     "relation_retention": [
+      0,
+      3
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_stack",
+    "category": "multi_entity",
+    "method": "extractive",
+    "turns": 4,
+    "original_tokens": 71,
+    "context_tokens": 0,
+    "reduction_pct": 100.0,
+    "ratio": null,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "spark",
+     "fastapi",
+     "dana"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      3
+     ],
+     "relation_retention": [
+      0,
+      3
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_stack",
+    "category": "multi_entity",
+    "method": "graph_memory",
+    "turns": 4,
+    "original_tokens": 71,
+    "context_tokens": 5,
+    "reduction_pct": 93.0,
+    "ratio": 14.2,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "spark",
+     "fastapi",
+     "dana"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      3
+     ],
+     "relation_retention": [
+      0,
+      3
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_money",
+    "category": "numerical",
+    "method": "full_history",
+    "turns": 4,
+    "original_tokens": 51,
+    "context_tokens": 51,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      2,
+      2
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_money",
+    "category": "numerical",
+    "method": "recent_6",
+    "turns": 4,
+    "original_tokens": 51,
+    "context_tokens": 51,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      2,
+      2
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_money",
+    "category": "numerical",
+    "method": "truncate",
+    "turns": 4,
+    "original_tokens": 51,
+    "context_tokens": 4,
+    "reduction_pct": 92.2,
+    "ratio": 12.75,
+    "retention": 0.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "cap",
+     "fridge"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      2
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_money",
+    "category": "numerical",
+    "method": "extractive",
+    "turns": 4,
+    "original_tokens": 51,
+    "context_tokens": 0,
+    "reduction_pct": 100.0,
+    "ratio": null,
+    "retention": 0.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "cap",
+     "fridge"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      2
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_money",
+    "category": "numerical",
+    "method": "graph_memory",
+    "turns": 4,
+    "original_tokens": 51,
+    "context_tokens": 5,
+    "reduction_pct": 90.2,
+    "ratio": 10.2,
+    "retention": 0.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "cap",
+     "fridge"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      2
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_taste",
+    "category": "updated_preferences",
+    "method": "full_history",
+    "turns": 4,
+    "original_tokens": 62,
+    "context_tokens": 62,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      2,
+      2
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "s_taste",
+    "category": "updated_preferences",
+    "method": "recent_6",
+    "turns": 4,
+    "original_tokens": 62,
+    "context_tokens": 62,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": 0.0,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      2,
+      2
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "s_taste",
+    "category": "updated_preferences",
+    "method": "truncate",
+    "turns": 4,
+    "original_tokens": 62,
+    "context_tokens": 5,
+    "reduction_pct": 91.9,
+    "ratio": 12.4,
+    "retention": 0.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": 0.0,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "aisle",
+     "redeye"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      2
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "s_taste",
+    "category": "updated_preferences",
+    "method": "extractive",
+    "turns": 4,
+    "original_tokens": 62,
+    "context_tokens": 0,
+    "reduction_pct": 100.0,
+    "ratio": null,
+    "retention": 0.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": 0.0,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "aisle",
+     "redeye"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      2
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "s_taste",
+    "category": "updated_preferences",
+    "method": "graph_memory",
+    "turns": 4,
+    "original_tokens": 62,
+    "context_tokens": 5,
+    "reduction_pct": 91.9,
+    "ratio": 12.4,
+    "retention": 0.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": 0.0,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "aisle",
+     "redeye"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      2
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      1
+     ]
+    }
+   },
+   {
+    "scenario": "s_chatter",
+    "category": "irrelevant",
+    "method": "full_history",
+    "turns": 4,
+    "original_tokens": 82,
+    "context_tokens": 82,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      1,
+      1
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_chatter",
+    "category": "irrelevant",
+    "method": "recent_6",
+    "turns": 4,
+    "original_tokens": 82,
+    "context_tokens": 82,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      1,
+      1
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_chatter",
+    "category": "irrelevant",
+    "method": "truncate",
+    "turns": 4,
+    "original_tokens": 82,
+    "context_tokens": 4,
+    "reduction_pct": 95.1,
+    "ratio": 20.5,
+    "retention": 0.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "dentist"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      1
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_chatter",
+    "category": "irrelevant",
+    "method": "extractive",
+    "turns": 4,
+    "original_tokens": 82,
+    "context_tokens": 4,
+    "reduction_pct": 95.1,
+    "ratio": 20.5,
+    "retention": 0.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "dentist"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      1
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_chatter",
+    "category": "irrelevant",
+    "method": "graph_memory",
+    "turns": 4,
+    "original_tokens": 82,
+    "context_tokens": 5,
+    "reduction_pct": 93.9,
+    "ratio": 16.4,
+    "retention": 0.0,
+    "entity_recall": null,
+    "relation_retention": null,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "dentist"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      1
+     ],
+     "relation_retention": [
+      0,
+      0
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_plain",
+    "category": "short",
+    "method": "full_history",
+    "turns": 4,
+    "original_tokens": 67,
+    "context_tokens": 67,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      5,
+      5
+     ],
+     "relation_retention": [
+      1,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_plain",
+    "category": "short",
+    "method": "recent_6",
+    "turns": 4,
+    "original_tokens": 67,
+    "context_tokens": 67,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      5,
+      5
+     ],
+     "relation_retention": [
+      1,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_plain",
+    "category": "short",
+    "method": "truncate",
+    "turns": 4,
+    "original_tokens": 67,
+    "context_tokens": 22,
+    "reduction_pct": 67.2,
+    "ratio": 3.05,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "name",
+     "job",
+     "city",
+     "cycling",
+     "bees"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      5
+     ],
+     "relation_retention": [
+      0,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_plain",
+    "category": "short",
+    "method": "extractive",
+    "turns": 4,
+    "original_tokens": 67,
+    "context_tokens": 22,
+    "reduction_pct": 67.2,
+    "ratio": 3.05,
+    "retention": 0.2,
+    "entity_recall": 0.5,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "job",
+     "city",
+     "cycling",
+     "bees"
+    ],
+    "counts": {
+     "retention": [
+      1,
+      5
+     ],
+     "relation_retention": [
+      0,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "s_plain",
+    "category": "short",
+    "method": "graph_memory",
+    "turns": 4,
+    "original_tokens": 67,
+    "context_tokens": 22,
+    "reduction_pct": 67.2,
+    "ratio": 3.05,
+    "retention": 0.4,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.5,
+    "false_memories": 0,
+    "missed": [
+     "name",
+     "job",
+     "city"
+    ],
+    "counts": {
+     "retention": [
+      2,
+      5
+     ],
+     "relation_retention": [
+      0,
+      1
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   }
+  ]
+ },
+ "long": {
+  "aggregate": [
+   {
+    "method": "full_history",
+    "scenarios": 3,
+    "original_tokens": 30939,
+    "context_tokens": 30939,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0
+   },
+   {
+    "method": "recent_6",
+    "scenarios": 3,
+    "original_tokens": 30939,
+    "context_tokens": 416,
+    "reduction_pct": 98.7,
+    "ratio": 74.37,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0
+   },
+   {
+    "method": "truncate",
+    "scenarios": 3,
+    "original_tokens": 30939,
+    "context_tokens": 195,
+    "reduction_pct": 99.4,
+    "ratio": 158.66,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0
+   },
+   {
+    "method": "extractive",
+    "scenarios": 3,
+    "original_tokens": 30939,
+    "context_tokens": 192,
+    "reduction_pct": 99.4,
+    "ratio": 161.14,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0
+   },
+   {
+    "method": "graph_memory",
+    "scenarios": 3,
+    "original_tokens": 30939,
+    "context_tokens": 195,
+    "reduction_pct": 99.4,
+    "ratio": 158.66,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0
+   }
+  ],
+  "scenarios": [
+   {
+    "scenario": "generated_50_turns",
+    "category": "large",
+    "method": "full_history",
+    "turns": 50,
+    "original_tokens": 1258,
+    "context_tokens": 1258,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      8,
+      8
+     ],
+     "relation_retention": [
+      6,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "generated_50_turns",
+    "category": "large",
+    "method": "recent_6",
+    "turns": 50,
+    "original_tokens": 1258,
+    "context_tokens": 159,
+    "reduction_pct": 87.4,
+    "ratio": 7.91,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "rahul_job",
+     "alex_job",
+     "alex_employer",
+     "atlas_faiss",
+     "atlas_pg",
+     "rahul_chess",
+     "alex_sushi",
+     "course"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      8
+     ],
+     "relation_retention": [
+      0,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "generated_50_turns",
+    "category": "large",
+    "method": "truncate",
+    "turns": 50,
+    "original_tokens": 1258,
+    "context_tokens": 65,
+    "reduction_pct": 94.8,
+    "ratio": 19.35,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "rahul_job",
+     "alex_job",
+     "alex_employer",
+     "atlas_faiss",
+     "atlas_pg",
+     "rahul_chess",
+     "alex_sushi",
+     "course"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      8
+     ],
+     "relation_retention": [
+      0,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "generated_50_turns",
+    "category": "large",
+    "method": "extractive",
+    "turns": 50,
+    "original_tokens": 1258,
+    "context_tokens": 64,
+    "reduction_pct": 94.9,
+    "ratio": 19.66,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "rahul_job",
+     "alex_job",
+     "alex_employer",
+     "atlas_faiss",
+     "atlas_pg",
+     "rahul_chess",
+     "alex_sushi",
+     "course"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      8
+     ],
+     "relation_retention": [
+      0,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "generated_50_turns",
+    "category": "large",
+    "method": "graph_memory",
+    "turns": 50,
+    "original_tokens": 1258,
+    "context_tokens": 65,
+    "reduction_pct": 94.8,
+    "ratio": 19.35,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      8,
+      8
+     ],
+     "relation_retention": [
+      6,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "generated_200_turns",
+    "category": "large",
+    "method": "full_history",
+    "turns": 200,
+    "original_tokens": 4892,
+    "context_tokens": 4892,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      8,
+      8
+     ],
+     "relation_retention": [
+      6,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "generated_200_turns",
+    "category": "large",
+    "method": "recent_6",
+    "turns": 200,
+    "original_tokens": 4892,
+    "context_tokens": 133,
+    "reduction_pct": 97.3,
+    "ratio": 36.78,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "rahul_job",
+     "alex_job",
+     "alex_employer",
+     "atlas_faiss",
+     "atlas_pg",
+     "rahul_chess",
+     "alex_sushi",
+     "course"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      8
+     ],
+     "relation_retention": [
+      0,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "generated_200_turns",
+    "category": "large",
+    "method": "truncate",
+    "turns": 200,
+    "original_tokens": 4892,
+    "context_tokens": 65,
+    "reduction_pct": 98.7,
+    "ratio": 75.26,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "rahul_job",
+     "alex_job",
+     "alex_employer",
+     "atlas_faiss",
+     "atlas_pg",
+     "rahul_chess",
+     "alex_sushi",
+     "course"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      8
+     ],
+     "relation_retention": [
+      0,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "generated_200_turns",
+    "category": "large",
+    "method": "extractive",
+    "turns": 200,
+    "original_tokens": 4892,
+    "context_tokens": 64,
+    "reduction_pct": 98.7,
+    "ratio": 76.44,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "rahul_job",
+     "alex_job",
+     "alex_employer",
+     "atlas_faiss",
+     "atlas_pg",
+     "rahul_chess",
+     "alex_sushi",
+     "course"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      8
+     ],
+     "relation_retention": [
+      0,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "generated_200_turns",
+    "category": "large",
+    "method": "graph_memory",
+    "turns": 200,
+    "original_tokens": 4892,
+    "context_tokens": 65,
+    "reduction_pct": 98.7,
+    "ratio": 75.26,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      8,
+      8
+     ],
+     "relation_retention": [
+      6,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "generated_1000_turns",
+    "category": "large",
+    "method": "full_history",
+    "turns": 1000,
+    "original_tokens": 24789,
+    "context_tokens": 24789,
+    "reduction_pct": 0.0,
+    "ratio": 1.0,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      8,
+      8
+     ],
+     "relation_retention": [
+      6,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "generated_1000_turns",
+    "category": "large",
+    "method": "recent_6",
+    "turns": 1000,
+    "original_tokens": 24789,
+    "context_tokens": 124,
+    "reduction_pct": 99.5,
+    "ratio": 199.91,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "rahul_job",
+     "alex_job",
+     "alex_employer",
+     "atlas_faiss",
+     "atlas_pg",
+     "rahul_chess",
+     "alex_sushi",
+     "course"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      8
+     ],
+     "relation_retention": [
+      0,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "generated_1000_turns",
+    "category": "large",
+    "method": "truncate",
+    "turns": 1000,
+    "original_tokens": 24789,
+    "context_tokens": 65,
+    "reduction_pct": 99.7,
+    "ratio": 381.37,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "rahul_job",
+     "alex_job",
+     "alex_employer",
+     "atlas_faiss",
+     "atlas_pg",
+     "rahul_chess",
+     "alex_sushi",
+     "course"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      8
+     ],
+     "relation_retention": [
+      0,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "generated_1000_turns",
+    "category": "large",
+    "method": "extractive",
+    "turns": 1000,
+    "original_tokens": 24789,
+    "context_tokens": 64,
+    "reduction_pct": 99.7,
+    "ratio": 387.33,
+    "retention": 0.0,
+    "entity_recall": 0.0,
+    "relation_retention": 0.0,
+    "update_accuracy": null,
+    "query_hit3": 0.0,
+    "false_memories": 0,
+    "missed": [
+     "rahul_job",
+     "alex_job",
+     "alex_employer",
+     "atlas_faiss",
+     "atlas_pg",
+     "rahul_chess",
+     "alex_sushi",
+     "course"
+    ],
+    "counts": {
+     "retention": [
+      0,
+      8
+     ],
+     "relation_retention": [
+      0,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "scenario": "generated_1000_turns",
+    "category": "large",
+    "method": "graph_memory",
+    "turns": 1000,
+    "original_tokens": 24789,
+    "context_tokens": 65,
+    "reduction_pct": 99.7,
+    "ratio": 381.37,
+    "retention": 1.0,
+    "entity_recall": 1.0,
+    "relation_retention": 1.0,
+    "update_accuracy": null,
+    "query_hit3": 1.0,
+    "false_memories": 0,
+    "missed": [],
+    "counts": {
+     "retention": [
+      8,
+      8
+     ],
+     "relation_retention": [
+      6,
+      6
+     ],
+     "update_accuracy": [
+      0,
+      0
+     ]
+    }
+   }
+  ]
+ },
+ "budget_sweep": [
+  {
+   "budget": 25,
+   "method": "truncate",
+   "mean_tokens": 24.5,
+   "retention": 0.312,
+   "over_budget": 0
+  },
+  {
+   "budget": 25,
+   "method": "extractive",
+   "mean_tokens": 23.2,
+   "retention": 0.353,
+   "over_budget": 0
+  },
+  {
+   "budget": 25,
+   "method": "graph_memory",
+   "mean_tokens": 22.6,
+   "retention": 0.619,
+   "over_budget": 0
+  },
+  {
+   "budget": 50,
+   "method": "truncate",
+   "mean_tokens": 49.4,
+   "retention": 0.5,
+   "over_budget": 0
+  },
+  {
+   "budget": 50,
+   "method": "extractive",
+   "mean_tokens": 47.8,
+   "retention": 0.605,
+   "over_budget": 0
+  },
+  {
+   "budget": 50,
+   "method": "graph_memory",
+   "mean_tokens": 38.6,
+   "retention": 0.91,
+   "over_budget": 0
+  },
+  {
+   "budget": 75,
+   "method": "truncate",
+   "mean_tokens": 71.8,
+   "retention": 0.614,
+   "over_budget": 0
+  },
+  {
+   "budget": 75,
+   "method": "extractive",
+   "mean_tokens": 69.7,
+   "retention": 0.743,
+   "over_budget": 0
+  },
+  {
+   "budget": 75,
+   "method": "graph_memory",
+   "mean_tokens": 47.2,
+   "retention": 1.0,
+   "over_budget": 0
+  },
+  {
+   "budget": 100,
+   "method": "truncate",
+   "mean_tokens": 90.6,
+   "retention": 0.733,
+   "over_budget": 0
+  },
+  {
+   "budget": 100,
+   "method": "extractive",
+   "mean_tokens": 88.3,
+   "retention": 0.803,
+   "over_budget": 0
+  },
+  {
+   "budget": 100,
+   "method": "graph_memory",
+   "mean_tokens": 47.9,
+   "retention": 1.0,
+   "over_budget": 0
+  },
+  {
+   "budget": 150,
+   "method": "truncate",
+   "mean_tokens": 106.2,
+   "retention": 0.831,
+   "over_budget": 0
+  },
+  {
+   "budget": 150,
+   "method": "extractive",
+   "mean_tokens": 105.6,
+   "retention": 0.974,
+   "over_budget": 0
+  },
+  {
+   "budget": 150,
+   "method": "graph_memory",
+   "mean_tokens": 47.9,
+   "retention": 1.0,
+   "over_budget": 0
+  }
+ ]
+}
