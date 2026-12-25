@@ -1,88 +1,281 @@
+# Context Compression for AI Agents
 
-# Context Compression for AI Agents (Graph Memory Module)
+**Graph-based conversation memory that gives an LLM agent a small, current, traceable context instead of the whole transcript.**
 
-This repo contains a small, runnable reference implementation of a **graph-based memory + context compression module** for chat agents.
+[![CI](https://github.com/ayushkumar9122006/Context-Compression-for-AI-Agents/actions/workflows/ci.yml/badge.svg)](https://github.com/ayushkumar9122006/Context-Compression-for-AI-Agents/actions/workflows/ci.yml)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
+![Runtime dependencies: none](https://img.shields.io/badge/runtime%20dependencies-none-green)
 
-What you get:
-- A `KnowledgeGraph` that stores entities (constraints, cities, events, expenses) and edges between them.
-- An `extractor` that runs on every user turn (regex-based) to upsert entities and handle invalidation triggers.
-- A `compressor` that emits a compact "ACTIVE MEMORY" summary suitable for small-context models.
-- Simple metrics (token estimate + compression ratio) and a demo evaluation script.
-- A CLI chat loop to show the module "in action".
+[Architecture](docs/ARCHITECTURE.md) · [Algorithm](docs/ALGORITHM.md) · [Evaluation](docs/EVALUATION.md) · [API](docs/API.md) · [Development](docs/DEVELOPMENT.md) · [Security](SECURITY.md)
 
-## Quickstart
+## Overview
 
-Requires Python 3.10+.
+The engine reads user messages, stores what they state in a directed knowledge graph, and renders the graph as a compact **ACTIVE MEMORY** block that fits a token budget. When a fact changes, the old value stops being presented as current but stays in the graph as history.
 
-Run the CLI demo:
+It runs locally with the Python standard library. OpenAI, Gemini and Gemma are optional.
 
-```bash
-python3 -m scripts.chat_cli
+| | Result on the bundled benchmark (real `o200k_base` tokens, local rules, no LLM) |
+|---|---|
+| Phrasing the rules cover (11 conversations) | 62% fewer tokens (2.6×), 50 of 50 gold facts kept, 6 of 6 updates correct |
+| Free phrasing the rules were not tuned on (8 conversations) | **5% of facts kept.** Regex rules miss most of it. See [Limitations](#limitations) |
+
+![Facts retained at equal token budgets](docs/images/retention_by_budget.png)
+
+## Problem
+
+Agents usually resend the conversation on every turn. Prompts then grow with each message, cost and latency grow with them, and eventually the context window is full. The common fix, dropping old messages, loses exactly the facts that are stated once and matter later, such as an allergy. A transcript also contains outdated statements next to current ones, and leaves the model to work out which is which.
+
+## Solution
+
+1. **Extract** entities, relations, preferences, constraints, dates and amounts from each user turn.
+2. **Update** the graph: merge repeats, supersede changed values, apply retractions.
+3. **Select** the memories worth their tokens, in a fixed and documented priority order.
+4. **Render** them as short labelled sections.
+
+## Features
+
+| Feature | Status |
+|---|---|
+| Directed property graph: UUID nodes, typed edges, adjacency lists, integrity check, JSON persistence | Implemented, tested |
+| Rule-based entity and relation extraction (English) | Implemented, tested; low recall on free phrasing |
+| Incremental updates, duplicate merging, provenance to source turns | Implemented, tested |
+| Invalidation: superseded, historical and rejected facts | Implemented, tested |
+| Hard token budget, safety facts first, report of what was omitted | Implemented, tested |
+| Query-aware compression and retrieval (lexical, plus one graph hop) | Implemented, tested |
+| Offline benchmark with baselines | Implemented, deterministic |
+| Exact OpenAI token counts through `tiktoken` | Implemented, used for the published results |
+| OpenAI, Gemini and Gemma replies; Gemini/Gemma extraction | Implemented, tested with mocked HTTP only, **not verified against the live APIs** |
+| Embedding retrieval, pronoun resolution, relative dates | Not implemented |
+
+## Architecture
+
+```mermaid
+flowchart TD
+    U[User turn] --> I[invalidation.py<br/>retractions, rejections]
+    I --> X[extractor.py<br/>local rules]
+    U -. optional .-> L[context_extractor_gemini.py<br/>LLM patch]
+    L -. sanitize_patch .-> P
+    X --> P[policy.py<br/>merge or supersede]
+    I --> G
+    P --> G[(graph.py<br/>KnowledgeGraph)]
+    G --> C[compressor.py<br/>collect, rank, fit budget]
+    Q[Query] -.-> R[retrieval.py<br/>relevance]
+    R --> C
+    T[tokenizers.py] --> C
+    C --> A[ACTIVE MEMORY]
+    A --> M[LLM agent]
 ```
 
-Use a pretrained LLM (OpenAI) for responses:
+`memory.py` ties these together in `GraphMemoryModule`. Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-```bash
-export OPENAI_API_KEY="..."
-python3 -m scripts.chat_cli --llm openai --model gpt-4o-mini
+## How it works
+
+1. `ingest_user_turn(text)` appends the turn and first applies retractions ("forget Rome", "I'm no longer vegan").
+2. Nearly 60 compiled rules run on each sentence. Questions are skipped, except for rules where a question can state a fact ("Can you plan a trip to Paris?").
+3. Each fact goes through the update policy. `works_at`, `location` and similar hold one value, so a new one supersedes the old. Allergies accumulate.
+4. `compress(max_tokens, query)` turns the graph into items and adds whole items while they fit: health facts, then query matches, then hard constraints, commitments, context, details and background.
+5. Anything left out is returned in `omitted`, and `omitted_critical` flags missing health facts or hard constraints.
+
+## Metrics
+
+With $T_o$ original and $T_c$ compressed tokens:
+
+$$\text{reduction} = \frac{T_o - T_c}{T_o} \times 100 \quad (T_o > 0) \qquad\qquad \text{ratio} = \frac{T_o}{T_c} \quad (T_c > 0)$$
+
+A 5× ratio is an 80% reduction. Undefined cases return `None`. Reduction is negative when the memory is larger than a very short transcript.
+
+$$\text{retention} = \frac{\text{gold facts found in the context}}{\text{gold facts in the conversation}}$$
+
+Neither compression figure means much without retention: an empty context has a 100% reduction.
+
+## Technology
+
+| Technology | Role |
+|---|---|
+| Python 3.10+, standard library | Whole runtime, including the HTTP clients |
+| `tiktoken` (optional) | Exact token counts for OpenAI encodings |
+| `matplotlib` (optional) | Benchmark charts |
+| pytest, Ruff, mypy, GitHub Actions | Development |
+
+## Project structure
+
+```text
+graph_memory/                  the package
+  memory.py                    GraphMemoryModule, the public entry point
+  graph.py                     KnowledgeGraph: nodes, edges, validation, JSON
+  policy.py                    when a new fact replaces an old one
+  extractor.py, textutil.py    extraction rules and text helpers
+  invalidation.py              retractions and rejections
+  compressor.py                priorities, token budget, rendering
+  retrieval.py                 query relevance
+  tokenizers.py, metrics.py    token counting, compression metrics
+  context_extractor_gemini.py  optional LLM extraction and patch checks
+  llm_http.py, llm_openai.py, llm_gemini.py, env.py
+scripts/                       chat CLI, demo, original validation suites
+examples/                      basic_usage.py, agent_integration.py
+benchmarks/                    datasets, baselines, scoring, results
+tests/                         unit and integration tests
+data/                          sample conversations
+docs/                          documentation and charts
 ```
 
-Use Gemini for responses:
+## Installation
 
 ```bash
-export GEMINI_API_KEY="..."
-python3 -m scripts.chat_cli --llm gemini --model gemini-2.5-flash
+git clone https://github.com/ayushkumar9122006/Context-Compression-for-AI-Agents.git
+cd Context-Compression-for-AI-Agents
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"          # add tiktoken or plot: ".[dev,tiktoken,plot]"
+python -m pytest
+python -m scripts.chat_cli       # offline demo, no key needed
 ```
 
-Use Gemini for *extraction* too (more general than regex rules):
+For the optional LLM features, copy `.env.example` to `.env` and add your key. `.env` is ignored by git.
+
+## Quick start
+
+```python
+from graph_memory import GraphMemoryModule
+
+mem = GraphMemoryModule()
+mem.ingest_user_turn("I work at Acme Corp. I'm allergic to peanuts and shellfish.")
+mem.ingest_assistant_turn("Noted.")
+mem.ingest_user_turn("I now work at Globex. My project Atlas uses FAISS.")
+
+print(mem.compressed_context())
+```
+
+```text
+USER PROFILE
+- works_at=Globex
+CONSTRAINTS
+- allergy=peanuts, shellfish
+RELATIONS
+- Atlas uses=FAISS
+HISTORY (no longer current) works_at=Acme Corp
+```
+
+```python
+result = mem.compress(max_tokens=30, query="Suggest a restaurant")
+result.text, result.tokens, result.omitted_critical
+
+mem.retrieve("Where does the user work?", k=3)
+mem.save("session.memory.json")          # clear text, see SECURITY.md
+mem = GraphMemoryModule.load("session.memory.json")
+```
+
+## Example
+
+Real output for [`data/demo_conversation.json`](data/demo_conversation.json) from `python -m scripts.eval_demo --tokenizer tiktoken`. The user plans a trip to Paris, adds Rome, drops Rome and picks Barcelona instead.
+
+```text
+Original conversation (excerpt)
+User: I'm planning a trip to Paris. Budget $1200. I'm allergic to peanuts and I can't eat shellfish.
+User: Meeting in Paris on Wednesday at 3pm.
+User: Also going to Rome for 2 nights.
+User: Change of plans: forget Rome.
+User: Actually, let's do Barcelona instead.
+```
+
+```text
+Graph (excerpt)
+city Rome  (invalidated)
+city Paris -[has_event]-> event meeting:Paris:Wednesday:3pm
+```
+
+```text
+ACTIVE MEMORY                              129 -> 77 tokens (40% fewer, 1.68x)
+CONSTRAINTS
+- allergy=peanuts
+- dietary_avoid=shellfish
+- max_activities=3
+- pace=no_packed_schedule
+BUDGET total=1200 spent=420 rem=780
+EVENTS
+- meeting:Paris:Wednesday:3pm
+CITIES Barcelona, Paris
+REJECTED Rome
+SPENT
+- hotel=420
+```
+
+This conversation is short and dense, so there is little to remove. Savings grow with the amount of talk that contains no lasting facts.
+
+## Agent integration
+
+Put the memory and the last few raw messages into your system prompt. The recent messages let the model follow references such as "the second one", which the graph does not store. [`examples/agent_integration.py`](examples/agent_integration.py) shows the loop with any client.
+
+The CLI does the same with the bundled clients:
 
 ```bash
-python3 -m scripts.chat_cli --llm gemini --extract gemini --model gemini-2.5-flash --show-context
+python -m scripts.chat_cli --llm openai --budget 200                  # needs OPENAI_API_KEY
+python -m scripts.chat_cli --llm gemini --extract gemini              # needs GEMINI_API_KEY
 ```
 
-Single-call mode (Gemini does extraction + reply in one API call per user turn):
+Inside the CLI, `/memory`, `/graph`, `/tokens` and `/query <text>` inspect the state, and `/help` lists all commands.
+
+With `--extract gemini`, the model proposes a JSON patch. Everything the user's message does not support is dropped before it reaches the graph. **These modes send the message, the memory and recent turns to the provider.** The default mode sends nothing.
+
+## Evaluation
 
 ```bash
-python3 -m scripts.chat_cli --llm gemini --extract gemini --model gemini-2.5-flash
+python -m benchmarks.evaluate       # quality: retention, updates, baselines
+python -m benchmarks.performance    # local latency and throughput
 ```
 
-Storing your key in a local file (recommended for convenience):
+Core set, 11 conversations, 1,389 original tokens. `truncate` and `extractive` receive the same number of tokens as the graph memory in each conversation.
 
-- Edit `.env` and set `GEMINI_API_KEY=...` (this file is ignored by git)
-- Or copy `.env.example` to `.env`
+| Method | Tokens | Reduction | Ratio | Fact retention | Update accuracy | Answer in top 3 lines |
+|---|---:|---:|---:|---:|---:|---:|
+| Full history | 1,389 | 0% | 1.00× | 100% | 0%* | 100% |
+| Last 6 messages | 916 | 34% | 1.52× | 70% | 0%* | 77% |
+| Keep newest text | 523 | 62% | 2.66× | 43% | 50% | 41% |
+| Extractive summary | 510 | 63% | 2.72× | 59% | 25% | 61% |
+| **Graph memory** | **527** | **62%** | **2.64×** | **100%** | **100%** | **95%** |
 
-Run the evaluation demo (baseline vs compressed):
+\* A transcript contains the outdated statement without marking it as outdated. A capable LLM can often resolve this from the order of messages, so read this column as "is the context unambiguous", not "would the model be wrong".
 
-```bash
-python3 -m scripts.eval_demo
-```
+The core set is a development set: the rules were written until it passed. On the untuned stress set, retention is 5%.
 
-Run evaluation on your own conversation file:
+![Original and current version](docs/images/before_after.png)
 
-```bash
-python3 -m scripts.eval_demo --file /path/to/conversation.json
-```
+Local speed with 1,000 stored facts (Python 3.13, Xeon 2.10 GHz, mean of 100 runs): 0.06 ms to ingest a turn, 4.8 ms to compress, 24 ms to compress to 200 tokens.
 
-Run the provided validation suite (tests A-E from the problem statement):
+### About earlier claims
 
-```bash
-python3 -m scripts.validation_suite
-```
+Earlier descriptions of this project mentioned 80–90% compression and a 4×–21× throughput improvement. Neither is claimed here:
 
-## Project Layout
+* **80–90% compression** is not typical. Core conversations range from 28% to 88%. The bundled validation scenarios show 82–99%, but most of their tokens are repeated placeholder text.
+* **4×–21× throughput** has no supporting benchmark in the repository or its history. Ingestion is about as fast as before, and compression is slower than in the original version because it does more. No LLM throughput was measured.
 
-- `graph_memory/graph.py` - graph store (nodes/edges), invalidation cascade, budget recomputation
-- `graph_memory/extractor.py` - entity extraction + invalidation detection (runs every user turn)
-- `graph_memory/compressor.py` - builds the compressed graph summary
-- `graph_memory/metrics.py` - token estimate + compression ratio
-- `graph_memory/memory.py` - orchestration (ingest turn, update graph, build contexts)
-- `scripts/chat_cli.py` - runnable chatbot interface (rule-based assistant for demo)
-- `scripts/eval_demo.py` - quantitative demo report using `data/demo_conversation.json`
+Method, per-scenario results and caveats: [docs/EVALUATION.md](docs/EVALUATION.md).
 
-## Notes
+## Limitations
 
-- This is intentionally dependency-light (stdlib-only) so it runs anywhere.
-- Token counting is an **estimate** (whitespace/punctuation based). You can plug in a real tokenizer later.
-=======
+* **Recall depends on phrasing.** "I'm allergic to shellfish" is stored; "shellfish sends me to the ER" is not. Do not rely on the local rules alone where a missed fact is dangerous. LLM extraction is meant to close this gap, but its accuracy has not been measured.
+* English only. Names are recognised mostly by capital letters.
+* No pronoun resolution ("he likes tea" is ignored) and no relative dates ("next Friday").
+* Assistant messages are kept in the transcript but not extracted.
+* The default token counter is approximate, within about 8% of `o200k_base` on the benchmark texts. Use `tiktoken` when a limit is strict.
+* The benchmark is small, written by the project itself, and scores text matches rather than LLM answers.
+* Everything is in memory for one user. Compression time grows linearly with the number of facts.
 
+## Roadmap
 
+* Measure LLM extraction on the stress set, and LLM answers from compressed context.
+* Evaluate on a public long-conversation dataset.
+* Optional embedding-based retrieval.
+* Relative dates and simple pronoun resolution.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Conversations that the rules miss are especially useful.
+
+## License
+
+No license has been chosen yet, so default copyright applies: others may view this code but have no permission to reuse it. The maintainers need to add a `LICENSE` file before accepting outside contributions.
+
+## Acknowledgements
+
+Token counts were calibrated with [tiktoken](https://github.com/openai/tiktoken). The optional integrations use the [OpenAI Responses API](https://platform.openai.com/docs/api-reference/responses) and the [Gemini API](https://ai.google.dev/). Charts are drawn with [Matplotlib](https://matplotlib.org/).
