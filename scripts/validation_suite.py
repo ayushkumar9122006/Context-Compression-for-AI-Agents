@@ -160,7 +160,7 @@ TESTS: List[Tuple[str, Callable[[], List[CheckResult]]]] = [
 ]
 
 
-def main() -> None:
+def main() -> int:
     all_results: List[CheckResult] = []
     for suite_name, fn in TESTS:
         results = fn()
@@ -173,8 +173,9 @@ def main() -> None:
     total = len(all_results)
     passed = sum(1 for r in all_results if r.passed)
     print(f"\nOverall: {passed}/{total} checks passed.")
+    return 0 if passed == total else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
 

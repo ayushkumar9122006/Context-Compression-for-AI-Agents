@@ -1,12 +1,13 @@
+"""Minimal standard-library client for the OpenAI Responses API."""
+
 from __future__ import annotations
 
-import json
 import os
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional
 
+from .env import load_dotenv
+from .llm_http import DEFAULT_MAX_RETRIES, DEFAULT_TIMEOUT, LLMResponseError, MissingAPIKeyError, post_json
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
@@ -46,15 +47,19 @@ def create_response(
     store: bool = False,
     base_url: Optional[str] = None,
     api_key: Optional[str] = None,
+    timeout: float = DEFAULT_TIMEOUT,
 ) -> OpenAIResponse:
-    """
-    Minimal stdlib client for OpenAI's Responses API.
+    """Call ``POST {base_url}/responses``. Raises a subclass of ``LLMError`` on failure.
 
+    ``previous_response_id`` only works for responses created with ``store=True``.
     Docs: https://platform.openai.com/docs/api-reference/responses
     """
+    if previous_response_id and not store:
+        raise ValueError("previous_response_id requires store=True")
+    load_dotenv()
     api_key = api_key or os.environ.get("OPENAI_API_KEY")
     if not api_key:
-        raise RuntimeError("OPENAI_API_KEY is not set.")
+        raise MissingAPIKeyError("OPENAI_API_KEY is not set.")
 
     base_url = (base_url or os.environ.get("OPENAI_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
     url = f"{base_url}/responses"
@@ -70,29 +75,14 @@ def create_response(
     if previous_response_id:
         payload["previous_response_id"] = previous_response_id
 
-    data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        url=url,
-        data=data,
-        method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
-        },
+    resp = post_json(
+        url,
+        payload,
+        headers={"Authorization": f"Bearer {api_key}"},
+        provider="OpenAI",
+        timeout=timeout,
+        max_retries=int(os.environ.get("OPENAI_MAX_RETRIES", str(DEFAULT_MAX_RETRIES))),
     )
-
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            body = r.read().decode("utf-8")
-    except urllib.error.HTTPError as e:
-        try:
-            err = e.read().decode("utf-8", errors="replace")
-        except Exception:
-            err = str(e)
-        raise RuntimeError(f"OpenAI HTTP {e.code}: {err}") from e
-    except urllib.error.URLError as e:
-        raise RuntimeError(f"OpenAI connection error: {e}") from e
-
-    resp = json.loads(body)
+    if resp.get("error"):
+        raise LLMResponseError(f"OpenAI returned an error: {resp['error']}")
     return OpenAIResponse(text=_extract_text(resp), response_id=resp.get("id"), raw=resp)
-
