@@ -1,19 +1,16 @@
+"""Minimal standard-library client for the Gemini ``generateContent`` endpoint."""
+
 from __future__ import annotations
 
-import json
 import os
-import re
-import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
+from urllib.parse import quote
 
 from .env import load_dotenv
-
+from .llm_http import DEFAULT_MAX_RETRIES, DEFAULT_TIMEOUT, LLMResponseError, MissingAPIKeyError, post_json
 
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com"
-_RETRY_IN_RE = re.compile(r"retry in\s+([0-9.]+)s", re.IGNORECASE)
 
 
 @dataclass
@@ -23,12 +20,12 @@ class GeminiResponse:
 
 
 def _extract_text(resp: Dict[str, Any]) -> str:
-    # Response shape: candidates[0].content.parts[*].text
+    """Join ``candidates[0].content.parts[*].text``; raise if the prompt was blocked."""
     cands = resp.get("candidates") or []
     if not cands:
-        return ""
-    content = (cands[0].get("content") or {})
-    parts = content.get("parts") or []
+        reason = (resp.get("promptFeedback") or {}).get("blockReason", "no reason given")
+        raise LLMResponseError(f"Gemini returned no candidates ({reason})")
+    parts = (cands[0].get("content") or {}).get("parts") or []
     out = []
     for p in parts:
         t = p.get("text")
@@ -49,23 +46,20 @@ def generate_content(
     response_json_schema: Optional[Dict[str, Any]] = None,
     base_url: Optional[str] = None,
     api_key: Optional[str] = None,
+    timeout: float = DEFAULT_TIMEOUT,
 ) -> GeminiResponse:
-    """
-    Minimal stdlib client for Gemini `generateContent`.
+    """Call ``POST {base_url}/v1beta/models/{model}:generateContent``.
 
-    Official REST endpoint:
-      POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent
-
-    Auth: `x-goog-api-key: $GEMINI_API_KEY`
+    The key comes from ``api_key``, ``GEMINI_API_KEY`` or ``GOOGLE_API_KEY``. Raises a subclass of
+    ``LLMError`` on failure.
     """
-    # Allow storing secrets in a local `.env` file without extra dependencies.
     load_dotenv()
     api_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     if not api_key:
-        raise RuntimeError("Set GEMINI_API_KEY (or GOOGLE_API_KEY) in your environment.")
+        raise MissingAPIKeyError("Set GEMINI_API_KEY (or GOOGLE_API_KEY) in your environment.")
 
     base_url = (base_url or os.environ.get("GEMINI_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
-    url = f"{base_url}/v1beta/models/{model}:generateContent"
+    url = f"{base_url}/v1beta/models/{quote(model, safe='')}:generateContent"
 
     generation_config: Dict[str, Any] = {
         "temperature": float(temperature),
@@ -95,58 +89,12 @@ def generate_content(
             "generationConfig": generation_config,
         }
 
-    data = json.dumps(payload).encode("utf-8")
-    headers = {
-        "Content-Type": "application/json",
-        "x-goog-api-key": api_key,
-    }
-
-    max_retries = int(os.environ.get("GEMINI_MAX_RETRIES", "3"))
-    attempt = 0
-    last_err: Optional[str] = None
-    while True:
-        attempt += 1
-        req = urllib.request.Request(url=url, data=data, method="POST", headers=headers)
-        try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                body = r.read().decode("utf-8")
-            break
-        except urllib.error.HTTPError as e:
-            # Try to surface a helpful message and optionally auto-retry on 429.
-            try:
-                err_body = e.read().decode("utf-8", errors="replace")
-            except Exception:
-                err_body = str(e)
-            last_err = err_body
-
-            if e.code == 429 and attempt <= max_retries:
-                # Honor Retry-After header if present, otherwise parse the JSON message.
-                retry_after = e.headers.get("Retry-After")
-                sleep_s: Optional[float] = None
-                if retry_after:
-                    try:
-                        sleep_s = float(retry_after)
-                    except ValueError:
-                        sleep_s = None
-                if sleep_s is None:
-                    try:
-                        j = json.loads(err_body)
-                        msg = (j.get("error") or {}).get("message") or ""
-                        m = _RETRY_IN_RE.search(msg)
-                        if m:
-                            sleep_s = float(m.group(1))
-                    except Exception:
-                        sleep_s = None
-                if sleep_s is None:
-                    sleep_s = min(2.0 * attempt, 10.0)
-
-                # Small buffer to avoid hammering the limit boundary.
-                time.sleep(max(0.0, float(sleep_s) + 0.25))
-                continue
-
-            raise RuntimeError(f"Gemini HTTP {e.code}: {err_body}") from e
-        except urllib.error.URLError as e:
-            raise RuntimeError(f"Gemini connection error: {e}") from e
-
-    resp = json.loads(body)
+    resp = post_json(
+        url,
+        payload,
+        headers={"x-goog-api-key": api_key},
+        provider="Gemini",
+        timeout=timeout,
+        max_retries=int(os.environ.get("GEMINI_MAX_RETRIES", str(DEFAULT_MAX_RETRIES))),
+    )
     return GeminiResponse(text=_extract_text(resp), raw=resp)

@@ -1,448 +1,408 @@
+"""Turn the knowledge graph into a compact ACTIVE MEMORY block within a token budget.
+
+1. ``collect_items`` reads the graph into independent ``MemoryItem`` objects.
+2. Items are ordered by explicit tiers (see ``Tier``), then query relevance, then recency.
+3. Whole items are added in that order while they fit. An item is never cut in half.
+"""
+
 from __future__ import annotations
 
-from typing import Dict, List, Literal
+import re
+from dataclasses import dataclass
+from enum import IntEnum
+from typing import Any, Dict, Iterable, List, Literal, Optional, Sequence, Tuple
 
-from .graph import KnowledgeGraph, STATUS_ACTIVE, STATUS_INVALIDATED
-
+from .graph import (
+    STATUS_ACTIVE,
+    STATUS_HISTORICAL,
+    STATUS_INVALIDATED,
+    STATUS_SUPERSEDED,
+    KnowledgeGraph,
+    Node,
+)
+from .policy import HEALTH_KINDS
+from .retrieval import RetrievedMemory, relevance
+from .tokenizers import DEFAULT_COUNTER, TokenCounter
 
 Style = Literal["dense", "verbose"]
 
 
-def _fmt_money(x: float) -> str:
-    # Avoid long floats in summaries.
-    if abs(x - round(x)) < 1e-9:
-        return str(int(round(x)))
-    return f"{x:.2f}"
+class Tier(IntEnum):
+    """Which memories go first when space is short. The order is by cost of forgetting."""
+
+    SAFETY = 0  # allergies, intolerances, diet: omission can cause harm
+    CONSTRAINT = 1  # hard limits and the budget: omission makes answers wrong
+    COMMITMENT = 2  # identity, employer, goals, deadlines, events
+    CONTEXT = 3  # strong preferences, people, places, relations
+    DETAIL = 4  # mild preferences, items, rejected options
+    BACKGROUND = 5  # single expenses, activity counts, history
 
 
-def build_compressed_context(graph: KnowledgeGraph, *, style: Style = "dense") -> str:
-    """
-    style="dense" is what you'd typically feed to a small-context model.
-    style="verbose" is human-friendly (section headers, banners, warnings).
-    """
-    constraints = graph.query("constraint")  # "never expire" nodes (may include superseded history)
-    # Only include constraints with a structured kind; bare-name constraints are too ambiguous/noisy.
-    active_constraints = [
-        c
-        for c in constraints
-        if c.status == STATUS_ACTIVE
-        and c.data.get("kind")
-        and c.data.get("kind") != "budget_total"
-    ]
+@dataclass(frozen=True)
+class MemoryItem:
+    section: str
+    key: str  # items with the same section and key share a line; "" for keyless sections
+    text: str
+    tier: Tier
+    seq: int  # recency
+    node_ids: Tuple[str, ...] = ()
+    sources: Tuple[int, ...] = ()
 
+
+@dataclass(frozen=True)
+class CompressedContext:
+    """The rendered memory block and what was left out of it."""
+
+    text: str
+    tokens: int
+    max_tokens: Optional[int]
+    included: Tuple[MemoryItem, ...]
+    omitted: Tuple[MemoryItem, ...]
+
+    @property
+    def omitted_critical(self) -> Tuple[MemoryItem, ...]:
+        """Health and hard-constraint items that did not fit. Raise the budget if non-empty."""
+        return tuple(i for i in self.omitted if i.tier <= Tier.CONSTRAINT)
+
+
+# Section order in the output. Sections in _INLINE render on one line, others as bullets.
+_SECTIONS = [
+    "USER PROFILE", "CONSTRAINTS", "BUDGET", "USER PREFERENCES", "DEADLINES", "EVENTS", "CITIES",
+    "PLACES", "PEOPLE", "RELATIONS", "ITEMS", "REJECTED", "SPENT", "ACTIVITIES", "MISC", "HISTORY",
+]  # fmt: skip
+_INLINE = {"BUDGET": " ", "CITIES": ", ", "PLACES": ", ", "REJECTED": ", ", "ACTIVITIES": " ", "HISTORY": "; "}
+_HISTORY_NOTE = "(no longer current)"
+_VERBOSE_TITLES = {
+    "REJECTED": "REJECTED (do not re-suggest)",
+    "HISTORY": "HISTORY",
+    "SPENT": "EXPENSES",
+}
+EMPTY_MEMORY = "(no memories stored yet)"
+
+# Only the most recent outdated facts are worth context tokens; the graph keeps all of them.
+_MAX_HISTORY = 5
+_MAX_TEXT = 200
+
+_KNOWN_TYPES = {
+    "constraint", "city", "place", "person", "item", "event", "expense", "activity", "profile", "fact",
+}  # fmt: skip
+_STRUCTURAL_RELS = {"in_city", "for_city"}
+
+
+def _text(value: Any) -> str:
+    """Flatten a stored value to one line, so it cannot forge headers or extra bullets."""
+    s = str(value)
+    if not s.isprintable():
+        s = re.sub(r"[\x00-\x1f\x7f]", " ", s)
+    s = " ".join(s.split())
+    return s if len(s) <= _MAX_TEXT else s[: _MAX_TEXT - 1] + "…"
+
+
+def _money(x: float) -> str:
+    return str(int(round(x))) if abs(x - round(x)) < 1e-9 else f"{x:.2f}"
+
+
+def _kind_value(n: Node) -> Tuple[str, str]:
+    kind, value = n.data.get("kind"), n.data.get("value")
+    if ":" in n.name and (not kind or value is None):
+        head, tail = n.name.split(":", 1)
+        kind, value = kind or head.strip().lower(), tail.strip() if value is None else value
+    return _text(kind or "other"), _text(value if value not in (None, "") else n.name)
+
+
+def _preference(n: Node) -> Tuple[str, str]:
+    """Category and value; falls back to the "preference:<category>:<value>" naming scheme."""
+    parts = n.name.split(":")
+    category = n.data.get("category") or (parts[1] if len(parts) >= 3 else "general")
+    return _text(category), _text(n.data.get("value") or parts[-1])
+
+
+def _is_preference(n: Node) -> bool:
+    return n.data.get("kind") == "preference" or n.name.lower().startswith("preference:")
+
+
+def _annotate(n: Node, text: str) -> str:
+    notes = [_text(n.data[k]) for k in ("owner", "certainty") if n.data.get(k)]
+    return f"{text} ({', '.join(notes)})" if notes else text
+
+
+def _item(section: str, key: str, text: str, tier: Tier, *nodes: Node) -> MemoryItem:
+    return MemoryItem(
+        section, key, text, tier,
+        max((n.updated_seq for n in nodes), default=0),
+        tuple(n.id for n in nodes),
+        tuple(sorted({s for n in nodes for s in n.sources})),
+    )  # fmt: skip
+
+
+def _constraint_items(graph: KnowledgeGraph) -> Iterable[MemoryItem]:
+    for n in graph.query("constraint", status=STATUS_ACTIVE):
+        if n.data.get("kind") == "budget_total":
+            continue
+        if _is_preference(n):
+            if n.data.get("owner"):
+                continue  # rendered with the person it belongs to
+            category, value = _preference(n)
+            high = n.data.get("priority") == "high"
+            if n.data.get("over"):
+                value += f" (over {_text(n.data['over'])})"
+            elif high:
+                value += " (high)"
+            yield _item("USER PREFERENCES", category, value, Tier.CONTEXT if high else Tier.DETAIL, n)
+            continue
+        kind, value = _kind_value(n)
+        tier = Tier.SAFETY if kind in HEALTH_KINDS else Tier.CONTEXT if kind == "aversion" else Tier.CONSTRAINT
+        yield _item("CONSTRAINTS", kind, _annotate(n, value), tier, n)
+
+
+def _budget_items(graph: KnowledgeGraph) -> Iterable[MemoryItem]:
+    expenses = graph.query("expense", status=STATUS_ACTIVE)
     budget = graph.compute_budget_state()
+    if budget["total"] or budget["spent"]:
+        node = graph._active_budget()
+        nodes = ([node] if node else []) + expenses
+        currency = f" {node.data['currency']}" if node and node.data.get("currency") else ""
+        text = f"spent={_money(budget['spent'])}"
+        if node:
+            text = f"total={_money(budget['total'])}{currency} {text} rem={_money(budget['remaining'])}"
+        yield _item("BUDGET", "", text, Tier.CONSTRAINT, *nodes)
+    for e in expenses:
+        if e.data.get("description") not in (None, "", "expense"):
+            yield _item("SPENT", _text(e.data["description"]), _money(e.data["amount"]), Tier.BACKGROUND, e)
 
-    active_cities = graph.query("city", status=STATUS_ACTIVE)
-    invalid_cities = graph.query("city", status=STATUS_INVALIDATED)
-    active_places = graph.query("place", status=STATUS_ACTIVE)
-    invalid_places = graph.query("place", status=STATUS_INVALIDATED)
 
-    events = graph.query("event", status=STATUS_ACTIVE)
+def _profile_items(graph: KnowledgeGraph) -> Iterable[MemoryItem]:
+    for n in [*graph.query("profile", status=STATUS_ACTIVE), *graph.query("fact", status=STATUS_ACTIVE)]:
+        kind, value = _kind_value(n)
+        if kind == "deadline":
+            yield _item("DEADLINES", _text(n.data.get("subject") or "deadline"), value, Tier.COMMITMENT, n)
+        else:
+            yield _item("USER PROFILE", kind, _annotate(n, value), Tier.COMMITMENT, n)
 
+
+def _person_item(graph: KnowledgeGraph, person: Node, preferences: Sequence[Node]) -> MemoryItem:
+    nodes, bits = [person], []
+    for e in graph.edges_in.get(person.id, []):
+        from_user = graph.nodes[e.src].name.lower() == "user" and graph.edge_info[e].status == STATUS_ACTIVE
+        if from_user and e.rel != person.name:  # an unnamed "wife" is stored as wife -> wife
+            bits.append(_text(e.rel))
+    for e in graph.edges_out.get(person.id, []):
+        target = graph.nodes[e.dst]
+        if graph.edge_info[e].status == STATUS_ACTIVE and target.is_active:
+            bits.append(f"{_text(e.rel)}={_text(target.name)}")
+            nodes.append(target)
+    if preferences:
+        bits.append("likes=" + ", ".join(":".join(_preference(c)) for c in preferences))
+        nodes.extend(preferences)
+    job = person.data.get("occupation") or person.data.get("role")
+    label = _text(person.name) + (f"({_text(job)})" if job else "")
+    return _item("PEOPLE", "", " ".join([label, *bits]), Tier.CONTEXT, *nodes)
+
+
+def _relation_items(graph: KnowledgeGraph) -> Iterable[MemoryItem]:
+    """Edges between entities. Edges leaving another person are rendered under PEOPLE."""
+    for e, _ in graph.edges(status=STATUS_ACTIVE):
+        src, dst = graph.nodes[e.src], graph.nodes[e.dst]
+        if e.rel in _STRUCTURAL_RELS or e.rel.startswith("has_") or not (src.is_active and dst.is_active):
+            continue
+        if src.type == "person" and src.name.lower() == "user":
+            if dst.type != "person":
+                yield _item("USER PROFILE", _text(e.rel), _text(dst.name), Tier.COMMITMENT, dst)
+        elif src.type != "person":
+            yield _item("RELATIONS", f"{_text(src.name)} {_text(e.rel)}", _text(dst.name), Tier.CONTEXT, src, dst)
+
+
+def _entity_items(graph: KnowledgeGraph) -> Iterable[MemoryItem]:
+    for c in graph.query("city", status=STATUS_ACTIVE):
+        nights = c.data.get("nights")
+        yield _item("CITIES", "", f"{_text(c.name)}({nights}n)" if isinstance(nights, int) else _text(c.name),
+                    Tier.CONTEXT, c)
+    for p in graph.query("place", status=STATUS_ACTIVE):
+        if p.data.get("role") not in {"current", "target"}:  # those already appear in the profile
+            yield _item("PLACES", "", _text(p.name), Tier.CONTEXT, p)
+    likes: Dict[str, List[Node]] = {}
+    for c in graph.query("constraint", status=STATUS_ACTIVE):
+        if _is_preference(c) and c.data.get("owner"):
+            likes.setdefault(str(c.data["owner"]).casefold(), []).append(c)
+    for p in graph.query("person", status=STATUS_ACTIVE):
+        if p.name.lower() != "user":
+            yield _person_item(graph, p, likes.get(p.name.casefold(), []))
+    for i in graph.query("item", status=STATUS_ACTIVE):
+        bits = [_text(i.name)]
+        if i.data.get("status"):
+            bits.append(f"status={_text(i.data['status'])}")
+        if isinstance(i.data.get("properties"), list) and i.data["properties"]:
+            bits.append("props=" + ",".join(_text(p) for p in i.data["properties"]))
+        yield _item("ITEMS", "", " ".join(bits), Tier.DETAIL, i)
+    for e in graph.query("event", status=STATUS_ACTIVE):
+        fields = [e.data.get(k) for k in ("kind", "city", "day", "time")]
+        text = ":".join(_text(f) if f else "?" for f in fields) if any(fields) else _text(e.name)
+        yield _item("EVENTS", "", text, Tier.COMMITMENT, e)
+    for type_ in ("city", "place"):
+        for n in graph.query(type_, status=STATUS_INVALIDATED):
+            yield _item("REJECTED", "", _text(n.name), Tier.DETAIL, n)
     activities = graph.query("activity", status=STATUS_ACTIVE)
+    if activities:
+        yield _item("ACTIVITIES", "", f"count={len(activities)}", Tier.BACKGROUND, *activities)
+    for n in graph.nodes.values():
+        linked = graph.edges_out.get(n.id) or graph.edges_in.get(n.id)
+        if n.is_active and n.type not in _KNOWN_TYPES and not linked:
+            yield _item("MISC", _text(n.type), _text(n.name), Tier.DETAIL, n)
 
-    profiles = graph.query("profile", status=STATUS_ACTIVE)
-    facts = graph.query("fact", status=STATUS_ACTIVE)
-    people = graph.query("person", status=STATUS_ACTIVE)
-    items = graph.query("item", status=STATUS_ACTIVE)
 
-    # Generic nodes for non-travel domains (e.g., task/goal/entity/fact).
-    known_types = {"constraint", "city", "place", "person", "item", "event", "expense", "activity", "profile", "fact"}
-    misc_active = [
-        n for n in graph.nodes.values() if n.status == STATUS_ACTIVE and n.type not in known_types
+def _history_items(graph: KnowledgeGraph) -> List[MemoryItem]:
+    out = []
+    for type_ in ("constraint", "fact", "profile"):
+        for n in graph.query(type_):
+            if n.status not in {STATUS_SUPERSEDED, STATUS_HISTORICAL}:
+                continue
+            newer = graph.nodes.get(n.superseded_by or "")
+            if newer and newer.data.get("value") == n.data.get("value"):
+                continue  # like/dislike flip: the current statement already implies the old one
+            if _is_preference(n):
+                label, value = "liked", _preference(n)[1]
+            else:
+                label, value = _kind_value(n)
+                label = {"budget_total": "budget", "deadline": f"{n.data.get('subject')} deadline"}.get(label, label)
+            out.append(_item("HISTORY", "", f"{label}={_annotate(n, value)}", Tier.BACKGROUND, n))
+    for e, info in graph.edges():
+        if info.status in {STATUS_SUPERSEDED, STATUS_HISTORICAL}:
+            src, dst = graph.nodes[e.src], graph.nodes[e.dst]
+            who = "" if src.name.lower() == "user" else f"{_text(src.name)} "
+            out.append(MemoryItem("HISTORY", "", f"{who}{_text(e.rel)}={_text(dst.name)}", Tier.BACKGROUND,
+                                  info.seq, (src.id, dst.id), tuple(info.sources)))
+    out.sort(key=lambda i: -i.seq)
+    return out[:_MAX_HISTORY]
+
+
+def collect_items(graph: KnowledgeGraph) -> List[MemoryItem]:
+    """Read every memory that may be shown, without any token limit."""
+    return [
+        *_profile_items(graph),
+        *_relation_items(graph),
+        *_constraint_items(graph),
+        *_budget_items(graph),
+        *_entity_items(graph),
+        *_history_items(graph),
     ]
-    misc_active.sort(key=lambda n: (n.type, n.name.lower(), n.created_at))
 
-    if style == "verbose":
-        return _build_verbose(
-            active_constraints,
-            budget,
-            active_cities,
-            active_places,
-            people,
-            items,
-            events,
-            invalid_cities,
-            invalid_places,
-            activities,
-            profiles,
-            facts,
-            misc_active,
-            graph.warnings,
-        )
-    return _build_dense(
-        active_constraints,
-        budget,
-        active_cities,
-        active_places,
-        people,
-        items,
-        events,
-        invalid_cities,
-        invalid_places,
-        activities,
-        profiles,
-        facts,
-        misc_active,
+
+def _render_section(section: str, items: Sequence[MemoryItem], *, verbose: bool = False) -> str:
+    header = _VERBOSE_TITLES.get(section, section) if verbose else section
+    if section == "HISTORY":
+        header = f"{header} {_HISTORY_NOTE}"
+    if section in _INLINE and not verbose:
+        return f"{header} {_INLINE[section].join(i.text for i in items)}"
+    grouped: Dict[str, List[MemoryItem]] = {}
+    for n, i in enumerate(items):
+        grouped.setdefault(i.key or f"\0{n}", []).append(i)
+    lines = [f"{header}:" if verbose else header]
+    for key, group in grouped.items():
+        label = "" if key.startswith("\0") else f"{key}: " if verbose else f"{key}="
+        line = f"- {label}{', '.join(i.text for i in group)}"
+        turns = sorted({s for i in group for s in i.sources})
+        if verbose and turns:
+            line += f"  [turns {', '.join(map(str, turns))}]"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _render(items: Iterable[MemoryItem], *, verbose: bool = False) -> str:
+    by_section: Dict[str, List[MemoryItem]] = {}
+    for i in items:
+        by_section.setdefault(i.section, []).append(i)
+    return "\n".join(
+        _render_section(s, by_section[s], verbose=verbose) for s in _SECTIONS if s in by_section
     )
 
 
-def _build_dense(
-    active_constraints,
-    budget,
-    active_cities,
-    active_places,
-    people,
-    items,
-    events,
-    invalid_cities,
-    invalid_places,
-    activities,
-    profiles,
-    facts,
-    misc_active,
+def compress(
+    graph: KnowledgeGraph,
+    *,
+    max_tokens: Optional[int] = None,
+    query: Optional[str] = None,
+    counter: TokenCounter = DEFAULT_COUNTER,
+) -> CompressedContext:
+    """Build the memory block.
+
+    ``max_tokens`` is a hard limit according to ``counter``. With ``query``, items relevant to it
+    move ahead of everything except the safety tier.
+    """
+    if max_tokens is not None and max_tokens < 0:
+        raise ValueError("max_tokens must not be negative")
+    items = collect_items(graph)
+    if not items:
+        text = EMPTY_MEMORY if max_tokens is None or counter.count(EMPTY_MEMORY) <= max_tokens else ""
+        return CompressedContext(text, counter.count(text), max_tokens, (), ())
+    if max_tokens is None:
+        text = _render(items)
+        return CompressedContext(text, counter.count(text), None, tuple(items), ())
+
+    scores = relevance(items, query, graph) if query else [0.0] * len(items)
+
+    def rank(i: int) -> tuple:
+        item, score = items[i], scores[i]
+        group = 0 if item.tier == Tier.SAFETY else 1 if score > 0 else 2
+        return (group, -score, item.tier, -item.seq)
+
+    chosen: List[int] = []
+    sections: Dict[str, List[int]] = {}
+    cost: Dict[str, int] = {}
+    total = 0
+    for i in sorted(range(len(items)), key=rank):
+        if counter.count(items[i].text) - 1 > max_tokens - total:
+            continue  # cannot fit (a tokenizer may merge one token with its neighbour)
+        section = items[i].section
+        # Original item order inside a section keeps output stable as the budget changes.
+        trial = sorted([*sections.get(section, []), i])
+        new_cost = counter.count("\n" + _render_section(section, [items[j] for j in trial]))
+        if total - cost.get(section, 0) + new_cost <= max_tokens:
+            total += new_cost - cost.get(section, 0)
+            sections[section], cost[section] = trial, new_cost
+            chosen.append(i)
+    # Per-section counts are only approximately additive for BPE tokenizers, so check the result.
+    text = _render(items[i] for i in sorted(chosen))
+    while chosen and counter.count(text) > max_tokens:
+        chosen.pop()
+        text = _render(items[i] for i in sorted(chosen))
+    kept = set(chosen)
+    return CompressedContext(
+        text,
+        counter.count(text),
+        max_tokens,
+        tuple(items[i] for i in sorted(kept)),
+        tuple(items[i] for i in range(len(items)) if i not in kept),
+    )
+
+
+def build_compressed_context(
+    graph: KnowledgeGraph,
+    *,
+    style: Style = "dense",
+    max_tokens: Optional[int] = None,
+    query: Optional[str] = None,
+    counter: TokenCounter = DEFAULT_COUNTER,
 ) -> str:
-    parts: List[str] = []
+    """Return the memory as text.
 
-    # User profile/identity facts (who the user IS).
-    if profiles or facts:
-        pvals = []
-        for p in profiles[:6]:
-            val = p.data.get("value") or p.name
-            kind = p.data.get("kind")
-            pvals.append(f"{kind}={val}" if kind else str(val))
-        for f in facts[:6]:
-            val = f.data.get("value") or f.name
-            kind = f.data.get("kind")
-            pvals.append(f"{kind}={val}" if kind else str(val))
-        parts.append("USER PROFILE\n" + "\n".join(f"  - {v}" for v in pvals))
-
-    if active_constraints:
-        # Sort chronologically so "latest" constraints win.
-        ordered = sorted(active_constraints, key=lambda n: n.created_at)
-
-        # Preferences (multi-value) vs other constraints (latest-value).
-        pref_seen = set()
-        pref_lines: List[str] = []
-        latest_by_kind: Dict[str, str] = {}
-
-        for c in ordered:
-            attrs = c.data or {}
-            kind = str(attrs.get("kind") or "").strip().lower()
-
-            # Preference detection: either explicit kind or structured preference:<category>:<value> name.
-            is_pref = kind == "preference" or c.name.lower().startswith("preference:")
-
-            if is_pref:
-                # Prefer structured name, but fall back to attributes.
-                category = attrs.get("category")
-                value = attrs.get("value")
-                name_parts = c.name.split(":")
-                if len(name_parts) == 3 and name_parts[0].lower() == "preference":
-                    category = category or name_parts[1]
-                    value = value or name_parts[2]
-                category = str(category or "general").strip()
-                value = str(value or "").strip()
-                if not value:
-                    continue
-
-                key = (category.lower(), value.lower())
-                if key in pref_seen:
-                    continue
-                pref_seen.add(key)
-
-                priority = str(attrs.get("priority") or "low").strip().lower()
-                pref_lines.append(f"{category}: {value} (priority={priority})")
-                continue
-
-            # Non-preference constraints: represent as kind=value.
-            if not kind:
-                # Fall back to "name:value" convention used by the regex extractor.
-                if ":" in c.name:
-                    kind = c.name.split(":", 1)[0].strip().lower()
-            raw_value = attrs.get("value")
-            if raw_value is None and ":" in c.name:
-                raw_value = c.name.split(":", 1)[1].strip()
-            if raw_value is None:
-                continue
-            latest_by_kind[kind or "constraint"] = str(raw_value).strip()
-
-        if pref_lines:
-            # High priority first for easy scanning.
-            pref_lines.sort(key=lambda x: "priority=high" not in x)
-            parts.append("USER PREFERENCES\n" + "\n".join(f"  - {v}" for v in pref_lines))
-
-        if latest_by_kind:
-            # Deterministic ordering for tests and stable diffs.
-            lines = [f"{k}={v}" for k, v in sorted(latest_by_kind.items())]
-            parts.append("CONSTRAINTS\n" + "\n".join(f"  - {v}" for v in lines))
-
-    total = budget["total"]
-    spent = budget["spent"]
-    remaining = budget["remaining"]
-    if total or spent:
-        parts.append(f"BUDGET total={total} spent={_fmt_money(spent)} rem={_fmt_money(remaining)}")
-
-    if active_cities:
-        cities = []
-        for c in active_cities[:8]:
-            nights = c.data.get("nights")
-            if isinstance(nights, int):
-                cities.append(f"{c.name}({nights}n)")
-            else:
-                cities.append(c.name)
-        parts.append("CITIES " + ", ".join(cities))
-
-    if active_places:
-        parts.append("PLACES " + ", ".join(p.name for p in active_places[:8]))
-
-    if people:
-        # Build owner->preferences map from constraints.
-        owner_prefs: Dict[str, List[str]] = {}
-        for c in active_constraints:
-            if (c.data or {}).get("kind") != "preference":
-                continue
-            owner = (c.data or {}).get("owner")
-            if not owner:
-                continue
-            cat = (c.data or {}).get("category") or "general"
-            val = (c.data or {}).get("value") or ""
-            if val:
-                owner_prefs.setdefault(str(owner), []).append(f"{cat}:{val}")
-
-        lines = []
-        for p in people[:8]:
-            if p.name.lower() == "user":
-                # Prefer the most recent user name fact if present.
-                display = (p.data or {}).get("display_name") or "user"
-            else:
-                display = p.name
-            occ = (p.data or {}).get("occupation") or (p.data or {}).get("role") or ""
-            pref_s = ""
-            prefs = owner_prefs.get(p.name) or owner_prefs.get(display)
-            if prefs:
-                pref_s = " likes=" + ",".join(sorted(set(prefs))[:6])
-            if occ:
-                lines.append(f"{display}({occ}){pref_s}")
-            else:
-                lines.append(f"{display}{pref_s}")
-        if lines:
-            parts.append("PEOPLE " + "; ".join(lines))
-
-    if items:
-        lines = []
-        for it in items[:8]:
-            st = (it.data or {}).get("status")
-            props = (it.data or {}).get("properties")
-            bits = []
-            if st:
-                bits.append(f"status={st}")
-            if isinstance(props, list) and props:
-                bits.append("props=" + ",".join(str(p) for p in props[:6]))
-            suffix = (" " + " ".join(bits)) if bits else ""
-            lines.append(f"{it.name}{suffix}")
-        if lines:
-            parts.append("ITEMS " + "; ".join(lines))
-
-    if events:
-        evs = []
-        for e in events[:8]:
-            kind = e.data.get("kind") or "event"
-            city = e.data.get("city") or "?"
-            day = e.data.get("day") or "?"
-            time_s = e.data.get("time") or "?"
-            evs.append(f"{kind}:{city}:{day}:{time_s}")
-        parts.append("EVENTS " + "; ".join(evs))
-
-    if invalid_cities:
-        names = ", ".join(c.name for c in invalid_cities[:8])
-        suffix = " ..." if len(invalid_cities) > 8 else ""
-        parts.append(f"REJECTED {names}{suffix}")
-
-    if invalid_places:
-        names = ", ".join(p.name for p in invalid_places[:8])
-        suffix = " ..." if len(invalid_places) > 8 else ""
-        parts.append(f"REJECTED_PLACES {names}{suffix}")
-
-    if activities:
-        parts.append(f"ACTIVITIES count={len(activities)}")
-
-    if misc_active:
-        by_type: Dict[str, List[str]] = {}
-        for n in misc_active[:12]:
-            by_type.setdefault(n.type, []).append(n.name)
-        chunks = []
-        for t, names in sorted(by_type.items()):
-            shown = ", ".join(names[:3])
-            suffix = " ..." if len(names) > 3 else ""
-            chunks.append(f"{t}={shown}{suffix}")
-        parts.append("MISC " + "; ".join(chunks))
-
-    out = "\n".join(parts).strip()
-    # Never return an empty memory block; a blank context makes downstream agents unstable.
-    return out or "CONSTRAINTS\n  - (none)"
-
-
-def _build_verbose(
-    active_constraints,
-    budget,
-    active_cities,
-    active_places,
-    people,
-    items,
-    events,
-    invalid_cities,
-    invalid_places,
-    activities,
-    profiles,
-    facts,
-    misc_active,
-    warnings,
-) -> str:
-    lines: List[str] = []
-    lines.append("=== ACTIVE MEMORY (graph-compressed) ===")
-
-    # User profile section (who they are).
-    if profiles or facts:
-        lines.append("USER PROFILE:")
-        for p in profiles:
-            val = p.data.get("value") or p.name
-            kind = p.data.get("kind") or "role"
-            lines.append(f"  - {kind}: {val}")
-        for f in facts:
-            val = f.data.get("value") or f.name
-            kind = f.data.get("kind") or "fact"
-            lines.append(f"  - {kind}: {val}")
-
-    # Preferences + other constraints in separate sections to keep the memory legible.
-    pref_lines: List[str] = []
-    latest_by_kind: Dict[str, str] = {}
-    if active_constraints:
-        ordered = sorted(active_constraints, key=lambda n: n.created_at)
-        pref_seen = set()
-        for c in ordered:
-            attrs = c.data or {}
-            kind = str(attrs.get("kind") or "").strip().lower()
-            is_pref = kind == "preference" or c.name.lower().startswith("preference:")
-
-            if is_pref:
-                category = attrs.get("category")
-                value = attrs.get("value")
-                name_parts = c.name.split(":")
-                if len(name_parts) == 3 and name_parts[0].lower() == "preference":
-                    category = category or name_parts[1]
-                    value = value or name_parts[2]
-                category = str(category or "general").strip()
-                value = str(value or "").strip()
-                if not value:
-                    continue
-                key = (category.lower(), value.lower())
-                if key in pref_seen:
-                    continue
-                pref_seen.add(key)
-                priority = str(attrs.get("priority") or "low").strip().lower()
-                pref_lines.append(f"{category}: {value} (priority={priority})")
-                continue
-
-            if not kind and ":" in c.name:
-                kind = c.name.split(":", 1)[0].strip().lower()
-            raw_value = attrs.get("value")
-            if raw_value is None and ":" in c.name:
-                raw_value = c.name.split(":", 1)[1].strip()
-            if raw_value is None:
-                continue
-            latest_by_kind[kind or "constraint"] = str(raw_value).strip()
-
-    lines.append("USER PREFERENCES:")
-    if not pref_lines:
-        lines.append("  - (none)")
-    else:
-        pref_lines.sort(key=lambda x: "priority=high" not in x)
-        for s in pref_lines:
-            lines.append(f"  - {s}")
-
-    lines.append("CONSTRAINTS:")
-    if not latest_by_kind:
-        lines.append("  - (none)")
-    else:
-        for k, v in sorted(latest_by_kind.items()):
-            lines.append(f"  - {k}={v}")
-
-    total = budget["total"]
-    spent = budget["spent"]
-    remaining = budget["remaining"]
-    if total or spent:
-        lines.append(f"BUDGET: ${_fmt_money(spent)} spent of ${total} total. Remaining: ${_fmt_money(remaining)}")
-
-    lines.append("ENTITIES:")
-    if not active_cities and not active_places:
-        lines.append("  - (none)")
-    else:
-        for c in active_cities:
-            nights = c.data.get("nights")
-            nights_s = f"{nights} nights" if isinstance(nights, int) else "? nights"
-            lines.append(f"  - city {c.name}: {nights_s}")
-        for p in active_places:
-            lines.append(f"  - place {p.name}")
-    if people:
-        lines.append("PEOPLE:")
-        for p in people[:10]:
-            occ = (p.data or {}).get("occupation") or (p.data or {}).get("role")
-            if p.name.lower() == "user":
-                display = (p.data or {}).get("display_name") or "user"
-            else:
-                display = p.name
-            if occ:
-                lines.append(f"  - {display} ({occ})")
-            else:
-                lines.append(f"  - {display}")
-
-    if items:
-        lines.append("ITEMS:")
-        for it in items[:10]:
-            st = (it.data or {}).get("status")
-            props = (it.data or {}).get("properties")
-            bits = []
-            if st:
-                bits.append(f"status={st}")
-            if isinstance(props, list) and props:
-                bits.append("props=" + ",".join(str(p) for p in props[:6]))
-            suffix = (" " + " ".join(bits)) if bits else ""
-            lines.append(f"  - {it.name}{suffix}")
-
-    lines.append("EVENTS:")
-    if not events:
-        lines.append("  - (none)")
-    else:
-        for e in events:
-            kind = e.data.get("kind") or "event"
-            city = e.data.get("city") or "?"
-            day = e.data.get("day") or "?"
-            time_s = e.data.get("time") or "?"
-            lines.append(f"  - {kind} in {city} on {day} at {time_s}")
-
-    if invalid_cities:
-        names = ", ".join(c.name for c in invalid_cities[:6])
-        suffix = " ..." if len(invalid_cities) > 6 else ""
-        lines.append(f"INVALIDATED CITIES (do not re-suggest): {names}{suffix}")
-
-    if invalid_places:
-        names = ", ".join(p.name for p in invalid_places[:6])
-        suffix = " ..." if len(invalid_places) > 6 else ""
-        lines.append(f"INVALIDATED PLACES (do not re-suggest): {names}{suffix}")
-
-    if activities:
-        lines.append(f"ACTIVITIES CAPTURED: {len(activities)}")
-
-    if misc_active:
-        lines.append("MISC:")
-        for n in misc_active[:10]:
-            lines.append(f"  - {n.type}: {n.name}")
-
-    if warnings:
-        lines.append("WARNINGS:")
-        for w in warnings[-3:]:
-            lines.append(f"  - {w}")
-
-    lines.append("=== END COMPRESSED CONTEXT ===")
+    ``dense`` is meant for prompts and honours ``max_tokens``. ``verbose`` is meant for people: it
+    adds source turns and warnings, and always shows everything.
+    """
+    if style == "dense":
+        return compress(graph, max_tokens=max_tokens, query=query, counter=counter).text
+    if style != "verbose":
+        raise ValueError(f"Unknown style: {style!r}")
+    lines = ["=== ACTIVE MEMORY ===", _render(collect_items(graph), verbose=True) or EMPTY_MEMORY]
+    if graph.warnings:
+        lines += ["WARNINGS:", *(f"- {_text(w)}" for w in graph.warnings[-3:])]
+    lines.append("=== END ACTIVE MEMORY ===")
     return "\n".join(lines)
+
+
+def retrieve(graph: KnowledgeGraph, query: str, *, k: int = 5) -> List[RetrievedMemory]:
+    """Return up to ``k`` memories relevant to ``query``, best first. No match returns ``[]``."""
+    items = collect_items(graph)
+    scored = zip(relevance(items, query, graph), items, strict=True)
+    hits = [RetrievedMemory(item, score) for score, item in scored if score > 0]
+    hits.sort(key=lambda h: (-h.score, h.item.tier, -h.item.seq))
+    return hits[:k]

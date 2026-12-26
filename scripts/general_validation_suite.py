@@ -18,6 +18,13 @@ def _assert_contains(hay: str, needle: str, *, name: str) -> CheckResult:
     return CheckResult(name=name, passed=ok, details=("ok" if ok else f"missing {needle!r}"))
 
 
+def _assert_listed(ctx: str, key: str, value: str, *, name: str) -> CheckResult:
+    """Values of one key share a line: ``- difficulty=dsa concepts, recursion``."""
+    lines = [ln for ln in ctx.lower().splitlines() if ln.startswith(f"- {key}=")]
+    ok = any(value in ln.split("=", 1)[1].split(", ") for ln in lines)
+    return CheckResult(name=name, passed=ok, details=("ok" if ok else f"missing {key}={value}"))
+
+
 def run_turns(turns: List[str]) -> GraphMemoryModule:
     mem = GraphMemoryModule()
     for t in turns:
@@ -147,8 +154,8 @@ def test_5_long_term_goal_shift() -> List[CheckResult]:
     ctx = mem.compressed_context()
     return [
         _assert_contains(ctx, "learning=python basics", name="T5.learning_python_basics"),
-        _assert_contains(ctx, "project=chatbot", name="T5.project_chatbot"),
-        _assert_contains(ctx, "difficulty=recursion", name="T5.difficulty_recursion"),
+        _assert_listed(ctx, "project", "chatbot", name="T5.project_chatbot"),
+        _assert_listed(ctx, "difficulty", "recursion", name="T5.difficulty_recursion"),
         _assert_contains(ctx, "USER PREFERENCES", name="T5.has_preferences_section"),
     ]
 
@@ -162,7 +169,7 @@ TESTS: List[Tuple[str, Callable[[], List[CheckResult]]]] = [
 ]
 
 
-def main() -> None:
+def main() -> int:
     all_results: List[CheckResult] = []
     for suite_name, fn in TESTS:
         results = fn()
@@ -175,8 +182,9 @@ def main() -> None:
     total = len(all_results)
     passed = sum(1 for r in all_results if r.passed)
     print(f"\nOverall: {passed}/{total} checks passed.")
+    return 0 if passed == total else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
 

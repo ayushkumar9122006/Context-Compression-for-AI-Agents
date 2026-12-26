@@ -4,8 +4,8 @@ import argparse
 import json
 from pathlib import Path
 
-from graph_memory import GraphMemoryModule
-from graph_memory.metrics import estimate_tokens
+from graph_memory import GraphMemoryModule, get_counter
+from graph_memory.metrics import measure_compression
 
 
 def main() -> None:
@@ -28,6 +28,8 @@ def main() -> None:
         action="store_true",
         help="Print the baseline stuffed context (can be long).",
     )
+    ap.add_argument("--budget", type=int, default=None, help="Token limit for the compressed context.")
+    ap.add_argument("--tokenizer", default="heuristic", help="heuristic | tiktoken | tiktoken:<encoding>")
     args = ap.parse_args()
 
     if args.file:
@@ -37,38 +39,28 @@ def main() -> None:
 
     convo = json.loads(data_path.read_text(encoding="utf-8"))
 
-    mem = GraphMemoryModule()
+    mem = GraphMemoryModule(counter=get_counter(args.tokenizer))
     for turn in convo:
-        role = turn["role"]
-        text = turn["text"]
-        if role == "user":
-            mem.ingest_user_turn(text)
-        else:
-            mem.ingest_assistant_turn(text)
+        mem.ingest_turn(turn["role"], turn["text"])
 
-    baseline_turns = None if args.baseline_turns <= 0 else args.baseline_turns
-    baseline = mem.baseline_context(max_turns=baseline_turns)
-    compressed = mem.compressed_context()
+    baseline = mem.baseline_context(max_turns=args.baseline_turns if args.baseline_turns > 0 else None)
+    result = mem.compress(max_tokens=args.budget)
+    report = measure_compression([baseline], result.text, counter=mem.counter)
 
-    baseline_tokens = estimate_tokens(baseline)
-    compressed_tokens = estimate_tokens(compressed)
-    ratio = (baseline_tokens / compressed_tokens) if compressed_tokens else float("inf")
-
-    print("Evaluation Demo (baseline stuffing vs compressed graph summary)")
+    print("Evaluation demo (transcript versus graph memory)")
     print(f"- Input file: {data_path}")
     print(f"- Turns: {len(mem.raw_history)}")
-    print(f"- Baseline tokens (estimated): {baseline_tokens}")
-    print(f"- Compressed tokens (estimated): {compressed_tokens}")
-    print(f"- Compression ratio: {ratio:.2f}x")
-    print("")
+    print(f"- Tokenizer: {report['tokenizer']}")
+    print(f"- Original tokens: {report['raw_tokens']}")
+    print(f"- Compressed tokens: {report['compressed_tokens']}")
+    if report["reduction_percent"] is not None and report["ratio"] is not None:
+        print(f"- Reduction: {report['reduction_percent']:.1f}%")
+        print(f"- Compression ratio: {report['ratio']:.2f}x")
+    if result.omitted:
+        print(f"- Omitted to fit the budget: {len(result.omitted)} items ({len(result.omitted_critical)} critical)")
     if args.print_baseline:
-        print("Baseline Context:")
-        print(baseline)
-        print("")
-    print("Compressed Context:")
-    print(compressed)
-    print("")
-    print("Tip: for a human-friendly view, run the chat CLI with --show-context.")
+        print(f"\nTranscript:\n{baseline}")
+    print(f"\nCompressed context:\n{result.text}")
 
 
 if __name__ == "__main__":

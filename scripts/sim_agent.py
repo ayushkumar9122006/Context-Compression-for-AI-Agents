@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-import re
 from typing import Optional
 
 from graph_memory import GraphMemoryModule
 
 
 def _get_constraint_value(mem: GraphMemoryModule, kind: str) -> Optional[str]:
-    # Take the most recent matching constraint value.
-    vals = []
-    for c in mem.graph.query("constraint"):
-        if c.data.get("kind") == kind:
-            vals.append(str(c.data.get("value") or "").strip())
-    return vals[-1] if vals else None
+    """All active values of a constraint kind, comma-separated, or ``None``."""
+    vals = [
+        str(c.data.get("value") or "").strip()
+        for c in mem.graph.query("constraint", status="active")
+        if c.data.get("kind") == kind
+    ]
+    return ", ".join(vals) or None
 
 
 def respond(user_text: str, mem: GraphMemoryModule) -> str:
@@ -56,7 +56,7 @@ def respond(user_text: str, mem: GraphMemoryModule) -> str:
         return " | ".join(parts) if parts else "No active trip plan captured yet."
 
     # D: logistics puzzle (meeting constraint)
-    if "train" in t and ("paris" in t and "amsterdam" in t or "paris to amsterdam" in t):
+    if "train" in t and "paris" in t and "amsterdam" in t:
         events = g.query("event", status="active")
         meeting = None
         for e in events:

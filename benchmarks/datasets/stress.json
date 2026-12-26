@@ -1,0 +1,84 @@
+[
+ {"id":"s_health","category":"constraints","turns":[
+  ["user","Quick heads up before dinner ideas: shellfish sends me straight to the ER, so nothing with prawns or crab please."],
+  ["assistant","Thanks for the warning. No shellfish at all, then."],
+  ["user","My daughter Mia can't have gluten either, she was diagnosed with celiac last year."],
+  ["assistant","Then I'll look for places with a proper gluten-free kitchen."]],
+  "facts":[
+   {"id":"shellfish","kind":"constraint","match":[["shellfish"]]},
+   {"id":"mia_gluten","kind":"constraint","match":[["mia"],["gluten","celiac"]]}],
+  "entities":["mia"],
+  "queries":[{"q":"What can Mia not eat?","answer":[["gluten","celiac"]]}]},
+ {"id":"s_job","category":"contradictory","turns":[
+  ["user","I've been at Northwind for about six years, mostly on the payments team."],
+  ["assistant","Six years on payments is serious experience."],
+  ["user","So, big change: I handed in my notice and I'm joining Fabrikam in January."],
+  ["assistant","Congratulations! That is exciting."]],
+  "facts":[{"id":"new_job","kind":"relation","match":[["fabrikam"]]}],
+  "entities":["fabrikam"],
+  "updates":[{"id":"employer","current":[["fabrikam"]],"stale":[["northwind"]]}],
+  "queries":[{"q":"Which company is the user joining?","answer":[["fabrikam"]]}]},
+ {"id":"s_move","category":"temporal","turns":[
+  ["user","We just relocated from Lisbon to Porto and I'm still unpacking boxes."],
+  ["assistant","Moving is exhausting. Porto is lovely though."],
+  ["user","The landlord wants the paperwork by the 9th of May."],
+  ["assistant","I'd do that first, then the boxes."]],
+  "facts":[
+   {"id":"porto","kind":"relation","match":[["porto"]]},
+   {"id":"paperwork","kind":"date","match":[["paperwork"],["may"],["9"]]}],
+  "entities":["porto"],
+  "queries":[{"q":"When is the landlord paperwork due?","answer":[["may"]]}]},
+ {"id":"s_stack","category":"multi_entity","turns":[
+  ["user","The recommender at work is built on Spark and we serve it through FastAPI."],
+  ["assistant","That is a common stack. Where is latency hurting you?"],
+  ["user","Honestly Redis is the bottleneck. Our tech lead Dana wants to swap it for Dragonfly."],
+  ["assistant","Dragonfly is wire compatible with Redis, so a trial should be cheap."]],
+  "facts":[
+   {"id":"spark","kind":"relation","match":[["recommender"],["spark"]]},
+   {"id":"fastapi","kind":"relation","match":[["fastapi"]]},
+   {"id":"dana","kind":"relation","match":[["dana"],["lead"]]}],
+  "entities":["spark","fastapi","redis","dana","dragonfly"],
+  "queries":[{"q":"Who is the tech lead?","answer":[["dana"]]}]},
+ {"id":"s_money","category":"numerical","turns":[
+  ["user","We can't go over 3k for the whole kitchen, appliances included."],
+  ["assistant","Tight but workable if you keep the existing layout."],
+  ["user","The fridge set us back 650 already."],
+  ["assistant","That leaves 2350 for everything else."]],
+  "facts":[
+   {"id":"cap","kind":"number","match":[["3k","3000"]]},
+   {"id":"fridge","kind":"number","match":[["fridge"],["650"]]}],
+  "entities":[],
+  "queries":[{"q":"How much was the fridge?","answer":[["650"]]}]},
+ {"id":"s_taste","category":"updated_preferences","turns":[
+  ["user","I'm a huge fan of window seats, and red-eye flights are a nightmare for me."],
+  ["assistant","Window seat, no red-eyes."],
+  ["user","Scrap what I said about window seats, my knee is bad so aisle it is from now on."],
+  ["assistant","Aisle seat from now on."]],
+  "facts":[
+   {"id":"aisle","kind":"preference","match":[["aisle"]]},
+   {"id":"redeye","kind":"preference","match":[["red-eye"]]}],
+  "entities":[],
+  "updates":[{"id":"seat","current":[["aisle"]],"stale":[["window"]]}],
+  "queries":[{"q":"Which seat does the user want now?","answer":[["aisle"]]}]},
+ {"id":"s_chatter","category":"irrelevant","turns":[
+  ["user","ugh mondays. anyway what's the difference between a latte and a flat white"],
+  ["assistant","A flat white uses less milk with a thinner layer of microfoam, so the coffee taste is stronger. A latte is larger and milkier."],
+  ["user","cool. I'm going to grab one before my dentist appointment on Friday at 9am"],
+  ["assistant","Enjoy it, and maybe rinse before the appointment!"]],
+  "facts":[{"id":"dentist","kind":"date","match":[["dentist"],["friday"],["9am"]]}],
+  "entities":[],
+  "queries":[{"q":"When is the dentist appointment?","answer":[["friday"]]}]},
+ {"id":"s_plain","category":"short","turns":[
+  ["user","I'm Tomas, I teach chemistry at a high school in Brno."],
+  ["assistant","Hello Tomas! What are you teaching this term?"],
+  ["user","Mostly organic. I really enjoy cycling on weekends, and I'm allergic to bee stings so I carry an EpiPen."],
+  ["assistant","Good to have the EpiPen on rides."]],
+  "facts":[
+   {"id":"name","kind":"fact","match":[["tomas"]]},
+   {"id":"job","kind":"fact","match":[["chemistry"]]},
+   {"id":"city","kind":"relation","match":[["brno"]]},
+   {"id":"cycling","kind":"preference","match":[["cycling"]]},
+   {"id":"bees","kind":"constraint","match":[["bee sting"],["allerg"]]}],
+  "entities":["tomas","brno"],
+  "queries":[{"q":"What is the user allergic to?","answer":[["bee"]]},{"q":"What subject does the user teach?","answer":[["chemistry"]]}]}
+]

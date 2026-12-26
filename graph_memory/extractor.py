@@ -1,875 +1,654 @@
+"""Deterministic, regex-based entity and relationship extraction.
+
+Rules run sentence by sentence. Each one stores only what its sentence states, so precision is
+favoured over recall: phrasing that no rule covers is not remembered. The optional LLM extractor
+in ``context_extractor_gemini`` adds recall on top of these rules.
+"""
+
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
-from typing import Callable, Match, Optional
+from typing import Any, Callable, Collection, List, Match, Optional
 
-from .graph import KnowledgeGraph
+from .graph import STATUS_ACTIVE, STATUS_HISTORICAL, STATUS_SUPERSEDED, KnowledgeGraph, Node
+from .invalidation import check_invalidation
+from .policy import assert_value, relate, set_aversion, set_preference
+from .textutil import (
+    BARE_NUMBER,
+    MONEY,
+    PRONOUNS,
+    clause,
+    clean,
+    is_question,
+    money_currency,
+    money_value,
+    negated,
+    sentences,
+    split_values,
+    take_name,
+    take_names,
+)
+
+__all__ = ["EntityRule", "build_rules", "check_invalidation", "extract_entities"]
+
+logger = logging.getLogger(__name__)
+
+Handler = Callable[[Match[str], KnowledgeGraph, str], Any]
 
 
 @dataclass(frozen=True)
 class EntityRule:
+    """A pattern and the handler that turns a match into graph updates."""
+
     type: str
-    pattern: re.Pattern[str]
-    handler: Callable[[Match[str], KnowledgeGraph, str], None]
+    pattern: "re.Pattern[str]"
+    handler: Handler
+    # Most statements inside questions are not facts ("Do I like tea?"), but some requests carry
+    # facts worth keeping ("Can you plan a trip to Paris?").
+    in_questions: bool = False
 
 
-def _money_to_float(s: str) -> float:
-    return float(s.replace(",", "").strip())
+I_AM = r"\bI(?:['’]?m|\s+am)"
+_ADV = r"(?:(?:really|also|just|now|currently|always|still|actually|absolutely)\s+)?"
+_RELATIONS = (
+    r"brother|sister|friend|wife|husband|partner|girlfriend|boyfriend|colleague|coworker|manager|boss|"
+    r"mother|father|mom|dad|son|daughter|cousin|roommate|mentor"
+)
+_DIETS = r"vegan|vegetarian|pescatarian|gluten[- ]free|diabetic"
+_JOBS = (
+    r"engineer|developer|programmer|designer|teacher|nurse|doctor|analyst|scientist|manager|writer|"
+    r"consultant|researcher|lawyer|accountant|artist|chef|architect"
+)
+_MONTH = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|"
+    r"Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+)
+_WEEKDAY = r"(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day"
+_DATE = (
+    rf"(?:{_MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s+\d{{4}})?"
+    rf"|\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH}(?:\s+\d{{4}})?"
+    rf"|\d{{4}}-\d{{2}}-\d{{2}}|{_WEEKDAY})"
+)
+
+_NOT_A_PERSON = PRONOUNS | frozenset(
+    "who what which everyone everybody nobody someone somebody anyone people user my the a an one and "
+    "is was has said says will would also or".split()
+)
+_PREFERENCE_CATEGORIES = {
+    "hobby": {"football", "cricket", "basketball", "chess"},
+    "food": {"pasta", "sushi", "pizza", "coffee", "tea", "green tea", "ice cream", "icecream"},
+    "place": {"mountains", "beaches", "beach"},
+}
 
 
-def _clean_city(s: str) -> str:
-    cleaned = " ".join(s.strip().split()).strip(" .,!?:;")
-    # If the user typed a place in all-lowercase, title-case it for nicer memory display.
-    if cleaned and not any(ch.isupper() for ch in cleaned):
-        cleaned = cleaned.title()
-    return cleaned
+# ---- people ----
+def _user(graph: KnowledgeGraph) -> Node:
+    return graph.upsert("person", "user", data={"kind": "person"})
 
 
-def _clean_place(s: str) -> str:
-    # Same behavior as city for now; separate helper so we can evolve place normalization safely.
-    return _clean_city(s)
+def _person(graph: KnowledgeGraph, name: str, relation: Optional[str] = None, **attrs: Any) -> Optional[Node]:
+    name = clean(name)
+    if not name or name.lower() in _NOT_A_PERSON:
+        return None
+    node = graph.upsert("person", name, data=attrs or None)
+    if relation:
+        relate(graph, _user(graph), relation.lower(), node)
+    return node
 
 
-def _upsert_constraint(graph: KnowledgeGraph, kind: str, value: str) -> None:
-    # Constraints should persist; we keep historical nodes, but only some are "active" (budget_total).
-    graph.upsert(
-        "constraint",
-        name=f"{kind}:{value}",
-        data={"kind": kind, "value": value},
-        unique=False,
+def _known_person(graph: KnowledgeGraph, name: str) -> bool:
+    return graph.find_by_type_name("person", name) is not None
+
+
+def _handle_relative(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    name, rest = m.group(2), m.group(3) or ""
+    # "my friend said": a lower-case word counts as a name only before a typical predicate.
+    if not name[0].isupper() and not re.match(r"\s+(?:is|works|likes|loves|prefers)\b", rest):
+        return
+    node = _person(graph, name if name[0].isupper() else name.title(), m.group(1))
+    job = re.match(
+        r"\s+(?:is\s+working\s+in|works\s+in|works\s+as\s+an?|is\s+an?)\s+([A-Za-z][A-Za-z -]{2,40})", rest
     )
+    if node and job:
+        node.data["occupation"] = clean(re.split(r"\s+(?:and|at|for|in)\s+", job.group(1))[0]).lower()
 
 
-def _upsert_fact(graph: KnowledgeGraph, kind: str, value: str) -> None:
-    value = " ".join(value.strip().split()).strip(" .,!?:;")
-    if not value:
+def _handle_person_likes(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    owner = m.group(1)
+    if owner.lower() in _NOT_A_PERSON or not (owner[0].isupper() or _known_person(graph, owner)):
         return
-    graph.upsert(
-        "fact",
-        name=f"{kind}:{value}",
-        data={"kind": kind, "value": value},
-        unique=True,
-    )
+    node = _person(graph, owner)
+    if node:
+        for value in split_values(clause(m.group(2))):
+            set_preference(graph, _category(value), value, owner=node.name)
 
 
-def _upsert_place(graph: KnowledgeGraph, name: str, *, role: str | None = None) -> None:
-    name = _clean_place(name)
-    if not name:
+def _handle_person_employer(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    org = take_name(m.group(2))
+    if org and m.group(1).lower() not in _NOT_A_PERSON:
+        node = _person(graph, m.group(1))
+        if node:
+            relate(graph, node, "works_at", graph.upsert("organization", org))
+
+
+def _health_subject(prefix: str, graph: KnowledgeGraph) -> Optional[str]:
+    """Who a health statement is about: ``None`` for the user, else a name or relation."""
+    found = None
+    pattern = rf"\bI\b|\b[Mm]y\s+({_RELATIONS})\b(?:\s+([A-Z]\w+))?|\b([A-Z][a-z]+)\s+(?:is|has|can)\b"
+    for m in re.finditer(pattern, prefix):
+        found = m
+    if found is None or found.group() == "I":
+        return None
+    relation, named, bare = found.groups()
+    name = named or bare or relation
+    if name.lower() in _NOT_A_PERSON:
+        return None
+    node = _person(graph, name, relation)
+    return node.name if node else None
+
+
+# ---- health ----
+def _health(graph: KnowledgeGraph, kind: str, values: Collection[str], owner: Optional[str], **attrs: Any) -> None:
+    for value in values:
+        assert_value(graph, "constraint", kind, value, owner=owner, **attrs)
+
+
+def _handle_allergy(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    prefix = m.string[: m.start()]
+    if not negated(prefix):
+        _health(graph, "allergy", split_values(clause(m.group(1))), _health_subject(prefix, graph))
+
+
+def _handle_cannot_eat(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    values = [
+        v
+        for v in split_values(clause(m.group(1)))
+        if v.split()[0].lower() not in {"out", "another", "any", "much", "more", "anymore", "now", "yet"}
+    ]
+    owner = _health_subject(m.string[: m.start()] + " can", graph)
+    _health(graph, "dietary_avoid", values, owner)
+
+
+def _handle_intolerance(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    prefix = m.string[: m.start()]
+    if negated(prefix):
         return
-    data = {"role": role} if role else None
-    graph.upsert("place", name, data=data)
+    owner = _health_subject(prefix, graph)
+    what = m.group(1).lower()
+    attrs = {}
+    if re.search(r"\b(?:think|might|maybe|probably|suspect|possibly)\b", prefix, re.IGNORECASE):
+        attrs["certainty"] = "unconfirmed"
+    _health(graph, "intolerance", [f"{what} intolerance"], owner, **attrs)
+    if what == "lactose":  # true by definition, not an inference about the user
+        _health(graph, "dietary_avoid", ["dairy"], owner, derived_from="lactose intolerance", **attrs)
 
 
-def _upsert_profile(graph: KnowledgeGraph, kind: str, value: str) -> None:
-    value = " ".join(value.strip().split()).strip(" .,!?:;")
-    if not value:
-        return
-    graph.upsert(
-        "profile",
-        name=f"{kind}:{value}",
-        data={"kind": kind, "value": value},
-        unique=True,
-    )
-
-
-def _ensure_user_person(graph: KnowledgeGraph) -> str:
-    node = graph.upsert("person", "user", data={"kind": "person"}, unique=True)
-    return node.id
-
-
-def _upsert_person(graph: KnowledgeGraph, name: str, *, relation_to_user: str | None = None, **attrs) -> None:
-    name = " ".join(name.strip().split()).strip(" .,!?:;")
-    if not name:
-        return
-    node = graph.upsert("person", name, data=attrs or None, unique=True)
-    if relation_to_user:
-        user_id = _ensure_user_person(graph)
-        graph.add_edge(user_id, relation_to_user, node.id)
-
-
-def _add_person_preference(graph: KnowledgeGraph, owner: str, category: str, value: str, *, priority: str = "low") -> None:
-    owner = owner.strip()
-    category = category.strip().lower()
-    value = " ".join(value.strip().split()).strip(" .,!?:;").lower()
-    if not (owner and category and value):
-        return
-    graph.upsert(
-        "constraint",
-        name=f"preference:{owner}:{category}:{value}",
-        data={"kind": "preference", "owner": owner, "category": category, "value": value, "priority": priority},
-        unique=False,
-    )
-
-
-def _upsert_item(graph: KnowledgeGraph, name: str, *, status: str | None = None, prop: str | None = None) -> None:
-    name = " ".join(name.strip().split()).strip(" .,!?:;").lower()
-    if not name:
-        return
-    node = graph.upsert("item", name, unique=True)
-    if status:
-        node.data["status"] = status.strip().lower()
-    if prop:
-        props = node.data.get("properties")
-        if not isinstance(props, list):
-            props = []
-        p = prop.strip().lower()
-        if p and p not in props:
-            props.append(p)
-        node.data["properties"] = props
-    node.touch()
-
-
-def _infer_item_from_context(graph: KnowledgeGraph) -> Optional[str]:
-    # Prefer a single broken item, otherwise fall back to any known item.
-    broken = [i for i in graph.query("item") if (i.data or {}).get("status") == "broken"]
-    if len(broken) == 1:
-        return broken[0].name
-    items = graph.query("item")
-    if items:
-        return items[-1].name
-    return None
-
-
-def _add_user_preference(
-    graph: KnowledgeGraph, category: str, value: str, *, priority: str = "low"
-) -> None:
-    category = category.strip().lower() or "general"
-    value = " ".join(value.strip().split()).strip(" .,!?:;").lower()
-    if not value:
-        return
-    graph.upsert(
-        "constraint",
-        name=f"preference:{category}:{value}",
-        data={"kind": "preference", "category": category, "value": value, "priority": priority},
-        unique=False,
-    )
-
-
-def _infer_pref_category(value: str) -> str:
+# ---- preferences ----
+def _category(value: str) -> str:
     v = value.strip().lower()
-    if v in {"football", "cricket", "basketball", "chess"}:
-        return "hobby"
-    if v in {"pasta", "sushi", "pizza", "coffee", "tea", "ice cream", "icecream"}:
-        return "food"
-    if v in {"mountains", "beaches", "beach"}:
-        return "place"
-    return "general"
+    return next((c for c, words in _PREFERENCE_CATEGORIES.items() if v in words), "general")
 
 
-def _split_values(raw: str) -> list[str]:
-    s = raw.strip()
-    if not s:
-        return []
-    # Replace common joiners with commas.
-    s = re.sub(r"\s+(and|&)\s+", ",", s, flags=re.IGNORECASE)
-    # Remove trailing clauses like "more than X" (handled separately elsewhere).
-    parts = [p.strip() for p in s.split(",") if p.strip()]
-    # Trim determiners.
-    cleaned = []
-    for p in parts:
-        p = re.sub(r"^(a|an|the)\s+", "", p, flags=re.IGNORECASE).strip()
-        if p:
-            cleaned.append(p)
-    return cleaned
+def _prefer(graph: KnowledgeGraph, value: str, **kwargs: Any) -> None:
+    value = re.sub(r"^to\s+", "", value)
+    if 1 < len(value) <= 60:
+        set_preference(graph, _category(value), value, **kwargs)
 
 
-def _extract_like_list(raw: str, graph: KnowledgeGraph) -> None:
-    # Handle "A and B more than C"
-    m = re.search(r"(.+?)\s+more\s+than\s+(.+)$", raw, flags=re.IGNORECASE)
-    if m:
-        left = _split_values(m.group(1))
-        right = _split_values(m.group(2))
-        for v in left:
-            _add_user_preference(graph, _infer_pref_category(v), v, priority="high")
-        for v in right:
-            _add_user_preference(graph, _infer_pref_category(v), v, priority="low")
+def _handle_like(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    raw = clause(m.group(1))
+    than = r"over|more\s+than|rather\s+than|instead\s+of"
+    if re.search(r"\bprefer\s", m.group(), re.IGNORECASE) and not raw.lower().startswith("to "):
+        than += "|to"  # "I prefer tea to coffee", but not "I prefer to walk to work"
+    versus = re.match(rf"(.+?)\s+(?:{than})\s+(.+)$", raw, re.IGNORECASE)
+    if versus:
+        for value in split_values(versus.group(1)):
+            _prefer(graph, value, priority="high", over=clean(versus.group(2)).lower())
         return
-
-    for v in _split_values(raw):
-        _add_user_preference(graph, _infer_pref_category(v), v, priority="low")
-
-
-def _extract_owner_like_list(owner: str, raw: str, graph: KnowledgeGraph) -> None:
-    for v in _split_values(raw):
-        _add_person_preference(graph, owner, _infer_pref_category(v), v, priority="low")
+    for value in split_values(raw):
+        _prefer(graph, value)
 
 
-def _handle_two_cities(m: Match[str], graph: KnowledgeGraph, turn_text: str) -> None:
-    graph.upsert("city", _clean_city(m.group(1)))
-    graph.upsert("city", _clean_city(m.group(2)))
+def _handle_dislike(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    for value in split_values(clause(m.group(1))):
+        if re.fullmatch(r"cold(?:\s+(?:weather|places|climates?))?", value, re.IGNORECASE):
+            assert_value(graph, "constraint", "weather_preference", "avoid_cold")
+        elif 1 < len(value) <= 60:
+            set_aversion(graph, value.lower())
 
 
-def build_rules() -> list[EntityRule]:
-    rules: list[EntityRule] = []
-
-    # ---- constraints ----
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\ballergic to\s+(.+?)(?:\s+and\b|[.,;\n]|$)", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_constraint(g, "allergy", m.group(1).strip()),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\bcan(?:not|'t)\s+eat\s+(.+?)(?:\s+and\b|[.,;\n]|$)", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_constraint(g, "dietary_avoid", m.group(1).strip()),
-        )
-    )
-
-    # Intolerances / dietary restrictions (health-critical)
-    # Examples:
-    # - "I have lactose intolerance"
-    # - "I think I have lactose intolerance"
-    # - "I'm lactose intolerant"
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(
-                r"\bI\s+(?:think\s+I\s+)?have\s+([A-Za-z][A-Za-z ]{2,30}?)\s+intolerance\b",
-                re.IGNORECASE,
-            ),
-            handler=lambda m, g, t: (
-                _upsert_constraint(g, "intolerance", f"{m.group(1).strip().lower()} intolerance"),
-                _upsert_constraint(g, "dietary_avoid", "dairy")
-                if "lactose" in m.group(1).lower()
-                else None,
-            ),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(
-                r"\bI(?:'m|\s+am)\s+([A-Za-z][A-Za-z ]{2,30}?)\s+intolerant\b",
-                re.IGNORECASE,
-            ),
-            handler=lambda m, g, t: (
-                _upsert_constraint(g, "intolerance", f"{m.group(1).strip().lower()} intolerant"),
-                _upsert_constraint(g, "dietary_avoid", "dairy")
-                if "lactose" in m.group(1).lower()
-                else None,
-            ),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\blactose\s+intoleran(?:t|ce)\b", re.IGNORECASE),
-            handler=lambda m, g, t: (
-                _upsert_constraint(g, "intolerance", "lactose intolerance"),
-                _upsert_constraint(g, "dietary_avoid", "dairy"),
-            ),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\bmax\s+(\d+)\s+activities\b(?:\s+per\s+day)?", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_constraint(g, "max_activities", m.group(1).strip()),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\bno\s+packed\s+schedule\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_constraint(g, "pace", "no_packed_schedule"),
-        )
-    )
-    # In build_rules(), add after the existing weather rules:
-
-    # General "I am X" identity preferences (vegan, vegetarian, introvert, etc.)
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\bI(?:'m|\s+am)\s+(vegan|vegetarian|gluten.free|diabetic|lactose.intolerant)\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_constraint(g, "diet", m.group(1).lower()),
-        )
-    )
-
-    # "I hate/dislike/can't stand X" — general aversions, not just cold weather
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\bI\s+(?:hate|dislike|can'?t\s+stand|don'?t\s+like|avoid)\s+([^.,\n]{3,40}?)(?:[.,\n]|$)", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_constraint(g, "aversion", m.group(1).strip()),
-        )
-    )
-
-    # "I love/prefer/enjoy X"
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\bI\s+(?:love|prefer|enjoy|like|always\s+want)\s+([^.,\n]{3,40}?)(?:[.,\n]|$)", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_constraint(g, "preference", m.group(1).strip()),
-        )
-    )
-
-    # Profile / identity
-    rules.append(
-        EntityRule(
-            type="profile",
-            pattern=re.compile(r"\bI\s+am\s+a\s+college\s+student\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_profile(g, "role", "college student"),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="profile",
-            pattern=re.compile(r"\bI\s+am\s+(?:a|an)\s+student\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_profile(g, "role", "student"),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(r"\bstudying\s+([A-Za-z][A-Za-z ]{2,30}?)(?=\s*(?:[.,;!?]|$))", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_fact(g, "education", m.group(1).strip().lower()),
-        )
-    )
-
-    # Interests/preferences list: "I like physics and math more than coding"
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\bI\s+like\s+(.+?)(?:[.!?\n]|$)", re.IGNORECASE),
-            handler=lambda m, g, t: _extract_like_list(m.group(1), g),
-        )
-    )
-
-    # Goals/plans
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(r"\bmy\s+goal\s+is\s+to\s+become\s+(?:an?\s+)?(.+?)(?:[.!?\n]|$)", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_fact(g, "goal", m.group(1).strip().lower()),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(r"\bI\s+am\s+thinking\s+of\s+switching\s+to\s+(.+?)(?:[.!?\n]|$)", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_fact(g, "plan", f"switch to {m.group(1).strip().lower()}"),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(r"\bI\s+started\s+learning\s+(.+?)(?:[.!?\n]|$)", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_fact(g, "learning", m.group(1).strip().lower()),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(r"\bI\s+started\s+with\s+(.+?)(?:[.!?\n]|$)", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_fact(g, "learning", m.group(1).strip().lower()),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(r"\bI\s+built\s+(?:a\s+)?(?:small\s+)?(.+?)\s+project\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_fact(g, "project", m.group(1).strip().lower()),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(r"\bI\s+struggled\s+with\s+(.+?)(?:[.!?\n]|$)", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_fact(g, "difficulty", m.group(1).strip().lower()),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(r"\bI\s+got\s+stuck\s+in\s+(.+?)(?:[.!?\n]|$)", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_fact(g, "difficulty", m.group(1).strip().lower()),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\bmore\s+interested\s+in\s+(.+?)\s+now\b", re.IGNORECASE),
-            handler=lambda m, g, t: _add_user_preference(g, "interest", m.group(1).strip().lower(), priority="high"),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\b(?:now\s+)?I\s+am\s+interested\s+in\s+(.+?)(?:[.!?\n]|$)", re.IGNORECASE),
-            handler=lambda m, g, t: [_add_user_preference(g, "interest", v, priority="high") for v in _split_values(m.group(1))],
-        )
-    )
-
-    # Multi-person world model
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(r"\bMy\s+name\s+is\s+([A-Za-z][A-Za-z]+)\b", re.IGNORECASE),
-            handler=lambda m, g, t: (
-                _upsert_fact(g, "name", m.group(1).strip()),
-                g.upsert("person", "user", data={"kind": "person", "display_name": m.group(1).strip()}, unique=True),
-            ),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="person",
-            pattern=re.compile(r"\bMy\s+brother\s+([A-Za-z][A-Za-z]+)\s+is\s+working\s+in\s+([A-Za-z][A-Za-z ]{2,30})", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_person(
-                g, m.group(1).strip(), relation_to_user="brother", occupation=m.group(2).strip().lower()
-            ),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="person",
-            pattern=re.compile(r"\bMy\s+friend\s+([A-Za-z][A-Za-z]+)\s+is\s+(?:a|an)\s+([A-Za-z][A-Za-z ]{2,30})", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_person(
-                g, m.group(1).strip(), relation_to_user="friend", occupation=m.group(2).strip().lower()
-            ),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\b([A-Za-z][A-Za-z]+)\s+likes\s+(.+?)(?:[.!?\n]|$)", re.IGNORECASE),
-            handler=lambda m, g, t: _extract_owner_like_list(m.group(1).strip(), m.group(2), g),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(r"\bI\s+am\s+planning\s+a\s+trip\s+with\s+([A-Za-z][A-Za-z]+)\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_fact(g, "trip_with", m.group(1).strip()),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(r"\b([A-Za-z][A-Za-z]+)\s+is\s+not\s+joining\s+us\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_fact(g, "not_joining", m.group(1).strip()),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\bI\s+prefer\s+(.+?)\s+over\s+(.+?)(?:[.!?\n]|$)", re.IGNORECASE),
-            handler=lambda m, g, t: (
-                _add_user_preference(g, _infer_pref_category(m.group(1)), m.group(1).strip().lower(), priority="high"),
-                _upsert_constraint(g, "aversion", m.group(2).strip().lower()),
-            ),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\b([A-Za-z][A-Za-z]+)\s+prefers\s+(.+?)(?:[.!?\n]|$)", re.IGNORECASE),
-            handler=lambda m, g, t: _add_person_preference(
-                g,
-                m.group(1).strip(),
-                _infer_pref_category(m.group(2)),
-                m.group(2).strip(),
-                priority="low",
-            ),
-        )
-    )
-
-    # Items / ambiguity
-    rules.append(
-        EntityRule(
-            type="item",
-            pattern=re.compile(
-                r"\bI\s+bought\s+(?:a|an)\s+([A-Za-z][A-Za-z0-9 ]+?)\s+and\s+(?:a|an)\s+([A-Za-z][A-Za-z0-9 ]+?)\s+last\s+week\b",
-                re.IGNORECASE,
-            ),
-            handler=lambda m, g, t: (
-                _upsert_item(g, m.group(1), status="owned"),
-                _upsert_item(g, m.group(2), status="owned"),
-                _upsert_fact(g, "purchase_time", "last week"),
-            ),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="item",
-            pattern=re.compile(r"\bThe\s+(phone|laptop)\s+is\s+([A-Za-z]+)\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_item(g, m.group(1), prop=m.group(2)),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="item",
-            pattern=re.compile(r"\b(?:and\s+)?the\s+(phone|laptop)\s+is\s+([A-Za-z]+)\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_item(g, m.group(1), prop=m.group(2)),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="item",
-            pattern=re.compile(r"\bThe\s+(phone|laptop)\s+stopped\s+working\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_item(g, m.group(1), status="broken"),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(r"\bI\s+contacted\s+customer\s+support\b(?:\s+about\s+it|\s+about\s+this)?", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_fact(g, "support_contact", _infer_item_from_context(g) or "unknown"),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(r"\bThey\s+told\s+me\s+to\s+wait\s+(\d+)\s+days\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_fact(g, "support_wait_days", m.group(1).strip()),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(r"\bI\s+might\s+return\s+the\s+(phone|laptop)\b", re.IGNORECASE),
-            handler=lambda m, g, t: (
-                _upsert_fact(g, "return_plan", m.group(1).strip().lower()),
-                _upsert_item(g, m.group(1), status="returning"),
-            ),
-        )
-    )
-    # Weather preference (common across many travel chats)
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile( r"\b(i\s+hate|i\s+can'?t\s+stand|i\s+dislike|i\s+don'?t\s+like)\s+cold(?:\s+weather|\s+places|\s+climates?)?\b",
-    re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_constraint(g, "weather_preference", "avoid_cold"),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\b(prefer|want)\s+warm\s+weather\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_constraint(g, "weather_preference", "prefer_warm"),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            # Avoid greedy-dot eating digits (e.g. capturing only the last digit).
-            pattern=re.compile(r"\bbudget\b\D{0,20}\$?\s*([\d,]+(?:\.\d+)?)\b", re.IGNORECASE),
-            handler=lambda m, g, t: g.set_budget_total(int(_money_to_float(m.group(1)))),
-        )
-    )
-
-    # Trip duration, used for contradiction checks like "max 2 activities/day" vs "book all for 3-day trip".
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\b(\d+)[- ]day\s+trip\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_constraint(g, "trip_days", m.group(1).strip()),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\b(?:planning|plan(?:ning)?|for)\s+(\d+)\s+days\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_constraint(g, "trip_days", m.group(1).strip()),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            # Handles "I'm planning 6 days: 3 in Paris, 3 in Amsterdam"
-            pattern=re.compile(r"\b(\d+)\s+days\s*:\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_constraint(g, "trip_days", m.group(1).strip()),
-        )
-    )
-    # After the "can't eat" rule, add:
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\bI(?:'m|\s+am)\s+vegan\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_constraint(g, "diet", "vegan"),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\bI(?:'m|\s+am)\s+vegetarian\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_constraint(g, "diet", "vegetarian"),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="constraint",
-            pattern=re.compile(r"\b(?:I\s+)?(?:follow|eat)\s+(?:a\s+)?vegan\s+diet\b", re.IGNORECASE),
-            handler=lambda m, g, t: _upsert_constraint(g, "diet", "vegan"),
-        )
-    )
-    
-
-    # ---- cities / trip plan ----
-    # Examples: "trip to Paris", "going to New York", "visit San Francisco, California"
-    city_pat = (
-        r"(?:trip to|visit|going to|travel to|plan(?:ning)?\s+(?:a\s+trip\s+)?to)\s+"
-        r"([A-Za-z][A-Za-z]+(?:\s+[A-Za-z][A-Za-z]+)*(?:,\s*[A-Za-z][A-Za-z]+(?:\s+[A-Za-z][A-Za-z]+)*)?)"
-    )
-    rules.append(
-        EntityRule(
-            type="city",
-            pattern=re.compile(city_pat, re.IGNORECASE),
-            handler=lambda m, g, t: g.upsert("city", _clean_city(m.group(1))),
-        )
-    )
-
-    # "trip to Tokyo and Kyoto"
-    rules.append(
-        EntityRule(
-            type="city",
-            pattern=re.compile(
-                r"(?:trip to|visit|going to|travel to|plan(?:ning)?\s+(?:a\s+trip\s+)?to)\s+([A-Za-z][A-Za-z]+(?:\s+[A-Za-z][A-Za-z]+)*)\s+and\s+([A-Za-z][A-Za-z]+(?:\s+[A-Za-z][A-Za-z]+)*)",
-                re.IGNORECASE,
-            ),
-            handler=_handle_two_cities,
-        )
-    )
-
-    # "vacation in Bali", "staying in Zurich"
-    rules.append(
-        EntityRule(
-            type="city",
-            pattern=re.compile(
-                r"\b(?:vacation|holiday|stay(?:ing)?)\s+in\s+([A-Za-z][A-Za-z]+(?:\s+[A-Za-z][A-Za-z]+)*)\b",
-                re.IGNORECASE,
-            ),
-            handler=lambda m, g, t: g.upsert("city", _clean_city(m.group(1))),
-        )
-    )
-
-    # Examples: "3 nights in Paris"
-    rules.append(
-        EntityRule(
-            type="city",
-            pattern=re.compile(r"\b(\d+)\s+nights?\s+in\s+(.+)", re.IGNORECASE),
-            handler=lambda m, g, t: g.upsert(
-                "city", _clean_city(m.group(2)), data={"nights": int(m.group(1))}
-            ),
-        )
-    )
-
-    # Examples: "hotels in Kyoto for 3 nights", "in Kyoto for 3 nights"
-    rules.append(
-        EntityRule(
-            type="city",
-            pattern=re.compile(
-                r"\b(?:hotels?\s+)?in\s+([A-Za-z][A-Za-z]+(?:\s+[A-Za-z][A-Za-z]+)*)\s+for\s+(\d+)\s+nights?\b",
-                re.IGNORECASE,
-            ),
-            handler=lambda m, g, t: g.upsert(
-                "city", _clean_city(m.group(1)), data={"nights": int(m.group(2))}
-            ),
-        )
-    )
-
-    # Examples: "3 in Paris, 3 in Amsterdam"
-    rules.append(
-        EntityRule(
-            type="city",
-            pattern=re.compile(
-                r"\b(\d+)\s+in\s+([A-Za-z][A-Za-z]+(?:\s+[A-Za-z][A-Za-z]+)*)\b", re.IGNORECASE
-            ),
-            handler=lambda m, g, t: g.upsert(
-                "city", _clean_city(m.group(2)), data={"nights": int(m.group(1))}
-            ),
-        )
-    )
-
-    # ---- fixed commitments / events ----
-    # Example: "meeting in Paris on Wednesday at 3pm"
-    rules.append(
-        EntityRule(
-            type="event",
-            pattern=re.compile(
-                r"\bmeeting\s+(?:in|at)\s+(.+?)\s+on\s+(\w+)\s+at\s+([\d:]+(?:am|pm)?)\b",
-                re.IGNORECASE,
-            ),
-            handler=_handle_meeting,
-        )
-    )
-
-    # ---- expenses (for budget recompute) ----
-    # Example: "booked hotel for $200", "spent 35 on taxi"
-    rules.append(
-        EntityRule(
-            type="expense",
-            pattern=re.compile(
-                r"\b(?:book(?:ed|ing)?|spent|pay(?:ing|ed)?|cost(?:s)?|price(?:d)?)\b"
-                r".{0,30}?\$?\s*([\d,]+(?:\.\d+)?)\b",
-                re.IGNORECASE,
-            ),
-            handler=_handle_expense,
-        )
-    )
-
-    # ---- activities/attractions (typically from tool results / research output) ----
-    rules.append(
-        EntityRule(
-            type="activity",
-            pattern=re.compile(r"\b(?:activity|attraction)\s*:\s*([^\n\r]+)", re.IGNORECASE),
-            handler=_handle_activity,
-        )
-    )
-
-    # ---- general goals / places (non-travel specific) ----
-    # Example: "I want to study abroad specifically Greenland"
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(
-                r"\b(?:i\s+want\s+to\s+)?(?:study|studying)\s+abroad\b"
-                r"(?:\s+(?:in|to|at|specifically)\s+"
-                r"([A-Za-z][A-Za-z]+(?:\s+(?!suggest\b|recommend\b|good\b|best\b|universit(?:y|ies)\b|college(?:s)?\b|please\b|help\b)[A-Za-z][A-Za-z]+){0,3})"
-                r"(?=\s*(?:[.,;!?]|$|\band\b|\bsuggest\b|\brecommend\b|\buniversit(?:y|ies)\b|\bcollege(?:s)?\b)))?",
-                re.IGNORECASE,
-            ),
-            handler=lambda m, g, t: (
-                _upsert_fact(g, "goal", "study abroad"),
-                _upsert_place(g, m.group(1), role="target") if m.group(1) else None,
-                _upsert_fact(g, "target_place", _clean_place(m.group(1))) if m.group(1) else None,
-            ),
-        )
-    )
-
-    # Example: "I'm in Greenland", "I live in Reykjavik"
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(
-                r"\bI(?:'m|\s+am)\s+in\s+([A-Za-z][A-Za-z]+(?:\s+(?!and\b|now\b|today\b|currently\b)[A-Za-z][A-Za-z]+){0,3})(?=\s*(?:[.,;!?]|$|\band\b))",
-                re.IGNORECASE,
-            ),
-            handler=lambda m, g, t: (
-                _upsert_fact(g, "location", _clean_place(m.group(1))),
-                _upsert_place(g, m.group(1), role="current"),
-            ),
-        )
-    )
-    rules.append(
-        EntityRule(
-            type="fact",
-            pattern=re.compile(
-                r"\bI\s+live\s+in\s+([A-Za-z][A-Za-z]+(?:\s+(?!and\b|now\b|today\b|currently\b)[A-Za-z][A-Za-z]+){0,3})(?=\s*(?:[.,;!?]|$|\band\b))",
-                re.IGNORECASE,
-            ),
-            handler=lambda m, g, t: (
-                _upsert_fact(g, "location", _clean_place(m.group(1))),
-                _upsert_place(g, m.group(1), role="current"),
-            ),
-        )
-    )
-    return rules
+def _handle_interest(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    for value in split_values(clause(m.group(1))):
+        set_preference(graph, "interest", value, priority="high")
 
 
-def _handle_meeting(m: Match[str], graph: KnowledgeGraph, turn_text: str) -> None:
-    city = _clean_city(m.group(1))
-    day = m.group(2).strip()
-    time_s = m.group(3).strip()
-    city_node = graph.upsert("city", city)
-    event_node = graph.upsert(
+# ---- the user's profile ----
+def _handle_name(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    name = m.group(1) if m.group(1)[0].isupper() else m.group(1).title()
+    assert_value(graph, "fact", "name", name)
+    _user(graph).data["display_name"] = name
+
+
+def _handle_employer(m: Match[str], graph: KnowledgeGraph, text: str, *, status: str = STATUS_ACTIVE) -> None:
+    org = take_name(m.group(1), allow_lower=text.islower())
+    if org:
+        relate(graph, _user(graph), "works_at", graph.upsert("organization", org), status=status)
+    role = re.search(r"\bas\s+an?\s+([a-z][a-z /-]{2,40}?)(?=\s+(?:and|in|at|for)\b|[.,;!?]|$)", m.group(1))
+    if role and status == STATUS_ACTIVE:
+        assert_value(graph, "profile", "job_title", role.group(1))
+
+
+def _handle_identity(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    value = clean(m.group(1)).lower()
+    org = take_name(m.group(2) or "")
+    if org:
+        relate(graph, _user(graph), "works_at", graph.upsert("organization", org))
+    assert_value(graph, "profile", "role" if value.endswith("student") else "job_title", value)
+
+
+def _handle_location(m: Match[str], graph: KnowledgeGraph, text: str, *, status: str = STATUS_ACTIVE) -> None:
+    place = take_name(m.group(1), allow_lower=text.islower())
+    if not place:
+        return
+    assert_value(graph, "fact", "location", place, status=status)
+    if status != STATUS_ACTIVE:
+        return
+    node = graph.upsert("place", place, status=STATUS_ACTIVE, data={"role": "current"})
+    for other in graph.query("place", status=STATUS_ACTIVE):
+        if other.id != node.id and other.data.get("role") == "current":
+            graph.set_status(other, STATUS_SUPERSEDED, superseded_by=node)
+
+
+def _handle_study_abroad(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    assert_value(graph, "fact", "goal", "study abroad")
+    place = take_name(m.group(1) or "", allow_lower=True)
+    if place:
+        assert_value(graph, "fact", "target_place", place)
+        graph.upsert("place", place, data={"role": "target"})
+
+
+def _fact(kind: str) -> Handler:
+    def handler(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+        value = clause(m.group(1))
+        if len(value) <= 80:
+            assert_value(graph, "fact", kind, value.lower())
+
+    return handler
+
+
+def _facts(kind: str) -> Handler:
+    def handler(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+        for value in split_values(clause(m.group(1))):
+            value = re.sub(r"^(?:small|simple|little)\s+", "", value)
+            assert_value(graph, "fact", kind, re.sub(r"\s+project$", "", value).lower())
+
+    return handler
+
+
+def _constraint(kind: str, value: Optional[str] = None) -> Handler:
+    return lambda m, g, t: assert_value(g, "constraint", kind, value or m.group(1))
+
+
+def _handle_deadline(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    assert_value(graph, "fact", "deadline", m.group(2), subject=clean(m.group(1)).lower())
+
+
+# ---- projects and tools ----
+def _handle_project_uses(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    explicit, name = m.group(1), m.group(2)
+    if not explicit and graph.find_by_type_name("project", name) is None:
+        return
+    project = graph.upsert("project", name)
+    for tool in take_names(m.group(3)):
+        relate(graph, project, "uses", graph.upsert("technology", tool))
+
+
+def _handle_user_uses(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    for tool in take_names(m.group(1)):
+        relate(graph, _user(graph), "uses", graph.upsert("technology", tool))
+
+
+# ---- items ----
+def _item(graph: KnowledgeGraph, name: str, *, status: Optional[str] = None, prop: Optional[str] = None) -> Node:
+    node = graph.upsert("item", clean(name).lower())
+    if status:
+        node.data["status"] = status
+    if prop:
+        props = node.data.setdefault("properties", [])
+        if prop not in props:
+            props.append(prop)
+    return node
+
+
+def _handle_bought(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    raw = re.split(rf"\s+(?:for|from|at|on)\s+|\s*{MONEY}", clause(m.group(1)))[0]
+    when = re.search(r"\s+(last\s+\w+|yesterday|today)$", raw)
+    if when:
+        raw = raw[: when.start()]
+        assert_value(graph, "fact", "purchase_time", when.group(1).lower())
+    for value in split_values(raw):
+        if len(value.split()) <= 4:
+            _item(graph, value, status="owned")
+
+
+def _known_item(graph: KnowledgeGraph, name: str) -> bool:
+    return name.lower() in {"phone", "laptop"} or graph.find_by_type_name("item", name) is not None
+
+
+def _handle_item_property(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    name, prop = m.group(1), m.group(2).lower()
+    if not _known_item(graph, name) or prop in {"a", "an", "the", "not", "in", "on", "at", "my", "so", "very"}:
+        return
+    if prop == "broken":
+        _item(graph, name, status="broken")
+    else:
+        _item(graph, name, prop=prop)
+
+
+def _handle_item_status(status: str) -> Handler:
+    def handler(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+        if _known_item(graph, m.group(1)):
+            _item(graph, m.group(1), status=status)
+            if status == "returning":
+                assert_value(graph, "fact", "return_plan", m.group(1).lower(), certainty="unconfirmed")
+
+    return handler
+
+
+def _handle_support_contact(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    """Resolve "it" to the only broken item, or to the item mentioned most recently."""
+    items = graph.query("item")
+    broken = [i for i in items if i.data.get("status") == "broken"]
+    pool = broken if len(broken) == 1 else items
+    target = max(pool, key=lambda n: n.updated_seq).name if pool else "unknown"
+    assert_value(graph, "fact", "support_contact", target)
+
+
+# ---- travel ----
+def _city(graph: KnowledgeGraph, name: str, **data: Any) -> None:
+    """A positive mention (re)activates a city, even one that was rejected earlier."""
+    if name:
+        graph.upsert("city", name, status=STATUS_ACTIVE, data=data or None)
+
+
+def _handle_destination(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    if negated(m.string[: m.start()]):
+        return
+    verb, raw = m.group(1).lower(), m.group(2)
+    names = take_names(raw)
+    if not names:
+        # "going to sleep" and "visit my parents" are not destinations; "trip to paris" is.
+        if verb in {"trip to", "travel to", "travelling to", "traveling to", "fly to", "flying to"}:
+            names = [n for n in (take_name(p, allow_lower=True) for p in re.split(r"\s+and\s+", raw)[:2]) if n]
+        for name in names:
+            _city(graph, name)
+        return
+    if len(names) == 2 and " and " not in raw.split(names[1])[0]:
+        names = [", ".join(names)]  # "San Francisco, California"
+    for name in names:
+        _city(graph, name)
+
+
+def _handle_nights(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    place = take_name(m.group("place"), allow_lower=text.islower())
+    if place:
+        _city(graph, place, nights=int(m.group("n")))
+
+
+def _handle_trip_days(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    assert_value(graph, "constraint", "trip_days", m.group(1))
+
+
+def _handle_event(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    kind = m.group(1).lower()
+    place = clean(m.group(2))
+    place = place if any(c.isupper() for c in place) else place.title()
+    day, at = m.group(3), m.group(4)
+    city = graph.upsert("city", place)
+    event = graph.upsert(
         "event",
-        name=f"meeting:{city}:{day}:{time_s}",
-        data={"kind": "meeting", "city": city, "day": day, "time": time_s, "raw_text": turn_text},
-        unique=False,
+        f"{kind}:{place}:{day}:{at}",
+        status=STATUS_ACTIVE,
+        data={"kind": kind, "city": place, "day": day, "time": at},
     )
-    graph.add_edge(city_node.id, "has_event", event_node.id)
-    graph.add_edge(event_node.id, "in_city", city_node.id)
+    graph.add_edge(city.id, "has_event", event.id)
+    graph.add_edge(event.id, "in_city", city.id)
 
 
-def _infer_city_from_turn(graph: KnowledgeGraph, turn_text: str) -> Optional[str]:
-    # Heuristic: if exactly one active city exists, attribute expense to it.
-    active_cities = graph.query("city", status="active")
-    if len(active_cities) == 1:
-        return active_cities[0].name
-    # Otherwise, try to mention-match any known city.
-    for c in active_cities:
-        if re.search(rf"\b{re.escape(c.name)}\b", turn_text, re.IGNORECASE):
-            return c.name
-    return None
-
-
-def _handle_expense(m: Match[str], graph: KnowledgeGraph, turn_text: str) -> None:
-    amount = _money_to_float(m.group(1))
-    city = _infer_city_from_turn(graph, turn_text)
-    # Keep a short description to avoid bloating the compressed context.
-    desc = "expense"
-    graph.add_expense(amount=amount, description=desc, city=city, raw_text=turn_text)
-
-
-def _handle_activity(m: Match[str], graph: KnowledgeGraph, turn_text: str) -> None:
-    name = m.group(1).strip().strip(" .,!?:;")
-    if not name:
-        return
-    graph.upsert("activity", name=name, data={"raw_text": turn_text}, unique=False)
-
-
-INVALIDATION_SCRATCH = re.compile(r"\bscratch\s+(.+?)\s+entirely\b", re.IGNORECASE)
-INVALIDATION_FORGET = re.compile(r"\bforget(?:\s+about)?\s+(.+?)(?:[.!?]|$)", re.IGNORECASE)
-INVALIDATION_CHANGE = re.compile(r"\bchange of plans\b\s*:?\s*(.+)$", re.IGNORECASE)
-
-INSTEAD_TRIGGER = re.compile(
-    r"\b(?:actually,\s*)?let'?s\s+do\s+(.+?)\s+instead\b", re.IGNORECASE
+# ---- money ----
+_COUNT_UNITS = r"(?:people|persons?|adults?|kids?|days?|nights?|weeks?|months?|hotels?|cities|rooms?)"
+_SPEND = r"spent|spend|paid|pay|book(?:ed|ing)?|bought|costs?"
+_SPEND_RE = re.compile(rf"\b(?:{_SPEND}|priced)\b", re.IGNORECASE)
+# "I'd like to book ..." is a wish, not money spent.
+_INTENT_RE = re.compile(
+    r"\b(?:(?:like|want|need|going|plan\w*|hop\w+|able|try\w*)\s+to|(?:could|can|should|might|may|will|would)(?:\s+(?:you|we|I))?)\s+$",
+    re.IGNORECASE,
+)
+_LIMIT_RE = re.compile(
+    r"\b(?:under|below|less\s+than|up\s+to|at\s+most|max(?:imum)?|around|about|budget|between)\b", re.IGNORECASE
+)
+_MONEY_RE = re.compile(MONEY, re.IGNORECASE)
+_BUDGET_CHANGE_RE = re.compile(
+    rf"\b(increase|raise|extend|decrease|reduce|cut|lower)\b.{{0,20}}\bbudget\b.{{0,20}}\bby\s+(?:{MONEY})",
+    re.IGNORECASE,
+)
+_BUDGET_RES = (
+    re.compile(rf"\bbudget\b(?:(?!\b(?:{_SPEND})\b)[^$€£₹]){{0,40}}?(?:{MONEY})", re.IGNORECASE),
+    re.compile(
+        rf"\bbudget\b[\s:=]*(?:(?:is|was|of|to|now|only|total|max|about|around|roughly|set|at)[\s:=]+){{0,4}}"
+        rf"{BARE_NUMBER}\b(?![.,]?\d)(?!\s*-?{_COUNT_UNITS}\b)",
+        re.IGNORECASE,
+    ),
+    re.compile(rf"(?:{MONEY})\s+(?:total\s+)?budget\b", re.IGNORECASE),
 )
 
 
-def extract_entities(turn_text: str, graph: KnowledgeGraph) -> None:
-    rules = build_rules()
-    for rule in rules:
-        for m in rule.pattern.finditer(turn_text):
-            try:
-                rule.handler(m, graph, turn_text)
-            except Exception as e:  # pragma: no cover
-                graph.add_warning(f"Extractor rule failed ({rule.type}): {e}")
+def _handle_budget(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    sentence = m.string
+    change = _BUDGET_CHANGE_RE.search(sentence)
+    if change:
+        delta = money_value(change)
+        if change.group(1).lower() in {"decrease", "reduce", "cut", "lower"}:
+            delta = -delta
+        current = graph.compute_budget_state()["total"]
+        if current:
+            graph.set_budget_total(current + delta)
+        return
+    for pattern in _BUDGET_RES:
+        found = pattern.search(sentence)
+        if found:
+            currency = money_currency(found) if "cur" in pattern.groupindex else None
+            graph.set_budget_total(money_value(found), currency=currency)
+            return
 
 
-def check_invalidation(turn_text: str, graph: KnowledgeGraph) -> None:
-    # Collect targets first to avoid double-applying patterns like:
-    # "Change of plans: forget Rome" (matches both CHANGE and FORGET).
-    targets: list[str] = []
+def _expense_total(sentence: str, amount: float, after: str) -> Optional[float]:
+    """Turn "$90 per night" into a total if the sentence says how many nights, else ``None``."""
+    rate = re.match(r"\s*(?:/|per\s+|an?\s+|each\s+)(night|day|person)\b", after, re.IGNORECASE)
+    if not rate:
+        return amount
+    unit = {"person": r"(?:people|persons?)"}.get(rate.group(1).lower(), rate.group(1) + "s?")
+    count = re.search(rf"\b(\d+)\s+{unit}\b", sentence, re.IGNORECASE)
+    return amount * int(count.group(1)) if count else None
 
-    m = INVALIDATION_SCRATCH.search(turn_text)
-    if m:
-        targets.append(m.group(1))
 
-    m = INVALIDATION_CHANGE.search(turn_text)
-    if m:
-        tail = m.group(1).strip()
-        # Common: "change of plans: forget Rome"
-        m2 = INVALIDATION_FORGET.search(tail)
-        targets.append(m2.group(1) if m2 else tail)
-    else:
-        # Only apply top-level "forget X" if this wasn't a "change of plans" wrapper.
-        m = INVALIDATION_FORGET.search(turn_text)
-        if m:
-            targets.append(m.group(1))
-
-    # Apply deduped invalidations.
-    seen = set()
-    for raw in targets:
-        target = raw.strip().strip(" .,!?:;")
-        key = target.lower()
-        if not target or key in seen:
+def _handle_expense(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    """Record every amount after a spending verb. Only currency amounts count, except "spent 35 on"."""
+    sentence, pos = m.string, m.end()
+    if _SPEND_RE.search(sentence[: m.start()]):
+        return  # the first spending verb already handled the whole sentence
+    if negated(sentence[: m.start()]) or _INTENT_RE.search(sentence[: m.start()]):
+        return
+    found = list(_MONEY_RE.finditer(sentence, pos))
+    if not found:
+        bare = re.compile(rf"\s+{BARE_NUMBER}(?=\s+(?:on|for)\b)").match(sentence, pos)
+        if bare is None or m.group().lower() not in {"spent", "paid"}:
+            return
+        found = [bare]
+    for hit in found:
+        before, after = sentence[pos : hit.start()], sentence[hit.end() :]
+        pos = hit.end()
+        if _LIMIT_RE.search(before):
             continue
-        seen.add(key)
-        graph.invalidate_subtree(entity_name=target, root_type="city")
+        amount = _expense_total(sentence, money_value(hit), after)
+        if amount is None:
+            graph.add_warning(f"Skipped a per-unit price without a quantity: {clean(hit.group())}")
+            continue
+        desc = re.sub(r"^(?:and|an?|the|my|our)\s+|\s+(?:for|at|was|is|of|to|me)$", "", clean(before))
+        # In "$200 on flights and $50 on food" the text before $50 describes the previous amount.
+        if not desc or re.match(r"(?:on|for|and|at|me)\b", desc):
+            tail = re.match(r"\s+(?:on|for)\s+(?:an?\s+|the\s+)?(.+)", after)
+            desc = clean(re.split(r"\s+and\s+|,", clause(tail.group(1)))[0]) if tail else ""
+        city = next(
+            (
+                c.name
+                for c in graph.iter_type("city", status=STATUS_ACTIVE)
+                if c.name.casefold() in sentence.casefold()
+                and re.search(rf"\b{re.escape(c.name)}\b", sentence, re.IGNORECASE)
+            ),
+            None,
+        )
+        graph.add_expense(amount=amount, description=desc[:40] or "expense", city=city, raw_text=text)
 
-    # "Let's do X instead" usually implies "discard current plan and switch to X".
-    m2 = INSTEAD_TRIGGER.search(turn_text)
-    if m2:
-        new_city = _clean_city(m2.group(1))
-        # Invalidate all existing city subgraphs, then set the new city active.
-        for c in graph.query("city", status="active"):
-            if c.name.lower() != new_city.lower():
-                graph.invalidate_subtree(entity_name=c.name, root_type="city")
-        graph.upsert("city", new_city, status="active")
+
+def _handle_activity(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
+    name = clean(m.group(1))
+    if name:
+        graph.upsert("activity", name)
+
+
+def build_rules() -> List[EntityRule]:
+    """Build the rule list. ``extract_entities`` uses a copy that is compiled once at import."""
+
+    def rule(type_: str, pattern: str, handler: Handler, *, in_questions: bool = False) -> EntityRule:
+        return EntityRule(type_, re.compile(pattern, re.IGNORECASE), handler, in_questions)
+
+    def past(handler: Callable[..., None]) -> Handler:
+        return lambda m, g, t: handler(m, g, t, status=STATUS_HISTORICAL)
+
+    nights = r"(?P<n>\d+)\s+nights?"
+    return [
+        # People come first so that later rules can recognise known names.
+        rule("person", rf"\bmy\s+({_RELATIONS})\s+([A-Za-z]+)\b(.*)", _handle_relative),
+        rule("person", r"\b([A-Za-z]+)\s+(?:likes|loves|enjoys|prefers)\s+(.+)", _handle_person_likes),
+        EntityRule(
+            "organization",
+            re.compile(r"\b([A-Z][a-z]+)\s+(?:now\s+)?works\s+(?:at|for)\s+(.+)"),
+            _handle_person_employer,
+        ),
+        # Health and diet
+        rule("constraint", r"\ballergic\s+to\s+(.+)", _handle_allergy, in_questions=True),
+        rule("constraint", r"\bcan(?:not|['’]?t)\s+eat\s+(.+)", _handle_cannot_eat),
+        rule("constraint", r"\b(lactose|gluten|fructose|histamine)\s+intoleran(?:t|ce)\b", _handle_intolerance),
+        rule("constraint", rf"{I_AM}\s+(?:an?\s+|strictly\s+)?({_DIETS})\b",
+             lambda m, g, t: assert_value(g, "constraint", "diet", m.group(1).lower()), in_questions=True),
+        rule("constraint", rf"\bI\s+(?:follow|eat|am\s+on)\s+an?\s+({_DIETS})\s+diet\b",
+             lambda m, g, t: assert_value(g, "constraint", "diet", m.group(1).lower())),
+        # Likes and dislikes
+        rule("constraint", rf"\bI\s+{_ADV}(?:love|prefer|enjoy|like|always\s+want)\s+(.+)", _handle_like),
+        rule("constraint", rf"\bI\s+{_ADV}(?:hate|dislike|can['’]?t\s+stand|don['’]?t\s+(?:really\s+)?like|avoid)\s+(.+)",
+             _handle_dislike),
+        rule("constraint", r"\bI\s+used\s+to\s+(?:love|prefer|enjoy|like)\s+(.+)",
+             lambda m, g, t: set_preference(g, _category(clause(m.group(1))), clause(m.group(1)),
+                                            status=STATUS_HISTORICAL)),
+        rule("constraint", r"\bmore\s+interested\s+in\s+(.+)", _handle_interest),
+        rule("constraint", rf"{I_AM}\s+interested\s+in\s+(.+)", _handle_interest),
+        rule("constraint", r"\b(?:prefer|want)\s+warm\s+weather\b", _constraint("weather_preference", "prefer_warm")),
+        # Work, home and identity
+        rule("fact", r"\bmy\s+name\s+is\s+([A-Za-z]+)\b", _handle_name),
+        rule("organization",
+             r"\bI\s+(?:(?:now|currently|just)\s+)?(?:work|started\s+working|am\s+working)\s+(?:now\s+)?(?:at|for)\s+(.+)",
+             _handle_employer),
+        rule("organization", r"\bI\s+(?:used\s+to\s+work|(?:previously\s+|formerly\s+)?worked)\s+(?:at|for)\s+(.+)",
+             past(_handle_employer)),
+        rule("profile", rf"{I_AM}\s+an?\s+((?:[a-z]+\s+){{0,3}}?(?:student|{_JOBS}))\b(?:\s+(?:at|for)\s+(.+))?", _handle_identity),
+        rule("fact", rf"(?:\bI\s+(?:now\s+|currently\s+)?live|{I_AM}\s+(?:now\s+)?(?:based|living)|{I_AM}(?:\s+now)?)\s+in\s+(.+)",
+             _handle_location),
+        rule("fact", r"\bI\s.{0,80}?\band\s+live\s+in\s+(.+)", _handle_location),
+        rule("fact", r"\bI\s+(?:just\s+|recently\s+)?moved\s+to\s+(.+)", _handle_location),
+        rule("fact", r"\bI\s+(?:used\s+to\s+live|(?:previously\s+|formerly\s+)?lived)\s+in\s+(.+)", past(_handle_location)),
+        # Learning, goals and projects
+        rule("fact", r"\bstudying\s+(?!abroad\b)([A-Za-z][A-Za-z ]{2,40})", _fact("education")),
+        rule("fact", r"\b(?:study|studying)\s+abroad\b(?:\s+(?:in|to|at|specifically)\s+(.+))?", _handle_study_abroad,
+             in_questions=True),
+        rule("fact", r"\bmy\s+goal\s+is\s+(?:to\s+)?(?:become\s+|be\s+)?(?:an?\s+)?(.+)", _fact("goal")),
+        rule("fact", r"\bI\s+want\s+to\s+become\s+(?:an?\s+)?(.+)", _fact("goal")),
+        rule("fact", rf"{I_AM}\s+thinking\s+of\s+(switch)ing\s+to\s+(.+)",
+             lambda m, g, t: assert_value(g, "fact", "plan", f"switch to {clause(m.group(2)).lower()}",
+                                          certainty="unconfirmed")),
+        rule("fact", rf"(?:\bI\s+started\s+(?:learning|with)|{I_AM}\s+learning)\s+(.+)", _fact("learning")),
+        rule("fact", r"\bI\s+(?:built|created|developed)\s+an?\s+(.+)", _facts("project")),
+        rule("fact", r"\bI\s+(?:struggled?\s+with|got\s+stuck\s+(?:in|on))\s+(.+)", _fact("difficulty")),
+        rule("fact", r"\bI(?:\s+have|['’]ve)?\s+(?:completed|finished|took|passed)\s+an?\s+(?:online\s+)?"
+             r"(?:course|class|bootcamp|certification)\s+(?:in|on)\s+(.+)", _fact("completed_course")),
+        EntityRule(
+            "project",
+            re.compile(r"\b((?:[Mm]y\s+|[Oo]ur\s+|[Tt]he\s+)?[Pp]roject\s+)?([A-Z][\w-]*)\s+uses\s+(.+)"),
+            _handle_project_uses,
+        ),
+        EntityRule("technology", re.compile(r"\b(?:I|[Ww]e)\s+use\s+(.+)"), _handle_user_uses),
+        rule("fact", rf"\b(?:my|the|our)\s+([a-z][\w -]{{1,30}}?)\s+(?:is|are)\s+(?:now\s+)?due\s+(?:on\s+|by\s+)?({_DATE})\b",
+             _handle_deadline),
+        rule("fact", rf"\b(?:my|the|our)\s+([a-z][\w -]{{1,30}}?)\s+deadline\s+(?:is|was\s+moved\s+to|moved\s+to|changed\s+to)"
+             rf"\s+(?:now\s+)?(?:on\s+)?({_DATE})\b", _handle_deadline),
+        # Items
+        rule("item", r"\bI\s+bought\s+(an?\s+.+)", _handle_bought),
+        rule("item", r"\bthe\s+(\w+)\s+is\s+([A-Za-z]+)\b", _handle_item_property),
+        rule("item", r"\bthe\s+(\w+)\s+(?:stopped\s+working|broke)\b", _handle_item_status("broken")),
+        rule("item", r"\bI\s+might\s+return\s+the\s+(\w+)\b", _handle_item_status("returning")),
+        rule("fact", r"\bI\s+contacted\s+(?:customer\s+)?support\b", _handle_support_contact),
+        rule("fact", r"\bthey\s+told\s+me\s+to\s+wait\s+(\d+)\s+days\b", _fact("support_wait_days")),
+        # Travel
+        rule("fact", r"\bplanning\s+a\s+trip\s+with\s+([A-Za-z]+)\b",
+             lambda m, g, t: assert_value(g, "fact", "trip_with", m.group(1))
+             if m.group(1).lower() not in _NOT_A_PERSON else None),
+        rule("fact", r"\b([A-Za-z]+)\s+is\s+not\s+joining\s+us\b",
+             lambda m, g, t: assert_value(g, "fact", "not_joining", m.group(1))
+             if m.group(1).lower() not in _NOT_A_PERSON else None),
+        rule("constraint", r"\bmax(?:imum)?\s+(?:of\s+)?(\d+)\s+activities\b", _constraint("max_activities"),
+             in_questions=True),
+        rule("constraint", r"\bno\s+packed\s+schedules?\b", _constraint("pace", "no_packed_schedule")),
+        rule("constraint", r"\b(\d+)[- ]day\s+trip\b", _handle_trip_days, in_questions=True),
+        rule("constraint", r"(?:^|\bplan(?:ning)?\s+)(\d+)\s+days\b", _handle_trip_days, in_questions=True),
+        rule("constraint", r"\b(?:trip|travel\w*|visit\w*|vacation|holiday|stay\w*|going\s+to)\b.*\bfor\s+(\d+)\s+days\b",
+             _handle_trip_days, in_questions=True),
+        rule("city", r"\b(trip\s+to|visit(?:ing)?|going\s+to(?!\s+visit\b)|travel(?:l?ing)?\s+to|fly(?:ing)?\s+to|plan(?:ning)?\s+to)\s+(.+)",
+             _handle_destination, in_questions=True),
+        rule("city", r"\b(vacation\s+in|holiday\s+in|stay(?:ing)?\s+in)\s+(.+)", _handle_destination, in_questions=True),
+        rule("city", rf"\b{nights}\s+in\s+(?P<place>.+)", _handle_nights),
+        rule("city", rf"\b(?:in|to)\s+(?P<place>[^\d,.;]+?)\s+for\s+{nights}\b", _handle_nights),
+        EntityRule("city", re.compile(r"\b(?P<n>\d+)\s+in\s+(?P<place>[A-Z][^,.;]*)"), _handle_nights),
+        rule("event", rf"\b(meeting|interview|appointment|conference)\s+(?:in|at)\s+(.{{2,60}}?)\s+on\s+({_DATE}|\w+)\s+at\s+"
+             r"(\d{1,2}(?::\d{2})?\s?(?:am|pm)?)\b", _handle_event),
+        rule("activity", r"\b(?:activity|attraction)\s*:\s*([^\n\r]+)", _handle_activity, in_questions=True),
+        # Money
+        rule("budget", r"\bbudget\b", _handle_budget, in_questions=True),
+        rule("expense", _SPEND_RE.pattern, _handle_expense),
+    ]
+
+
+RULES = tuple(build_rules())
+
+
+def extract_entities(
+    turn_text: str, graph: KnowledgeGraph, *, types: Optional[Collection[str]] = None
+) -> None:
+    """Apply every rule to ``turn_text`` and update ``graph`` in place.
+
+    ``types`` limits which rules run. Tool output is ingested with ``{"activity"}`` so that
+    untrusted text cannot write to the user's profile or constraints.
+    """
+    for sentence in sentences(turn_text):
+        question = is_question(sentence)
+        for rule in RULES:
+            if (types is not None and rule.type not in types) or (question and not rule.in_questions):
+                continue
+            for m in rule.pattern.finditer(sentence):
+                try:
+                    rule.handler(m, graph, turn_text)
+                except Exception as e:  # one bad rule must not lose the rest of the turn
+                    logger.exception("Extraction rule failed (%s)", rule.type)
+                    graph.add_warning(f"Extractor rule failed ({rule.type}): {type(e).__name__}")
+
