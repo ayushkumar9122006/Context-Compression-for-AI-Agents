@@ -14,7 +14,7 @@ from typing import Any, Callable, Collection, List, Match, Optional
 
 from .graph import STATUS_ACTIVE, STATUS_HISTORICAL, STATUS_SUPERSEDED, KnowledgeGraph, Node
 from .invalidation import check_invalidation
-from .policy import assert_value, relate, set_aversion, set_preference
+from .policy import assert_value, relate, reversed_comparison, set_aversion, set_preference
 from .textutil import (
     BARE_NUMBER,
     MONEY,
@@ -200,7 +200,8 @@ def _prefer(graph: KnowledgeGraph, value: str, **kwargs: Any) -> None:
 def _handle_like(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
     raw = clause(m.group(1))
     than = r"over|more\s+than|rather\s+than|instead\s+of"
-    if re.search(r"\bprefer\s", m.group(), re.IGNORECASE) and not raw.lower().startswith("to "):
+    prefers = re.search(r"\bI\s+(?:\w+\s+)?prefer\s", m.group(), re.IGNORECASE) is not None
+    if prefers and not raw.lower().startswith("to "):
         than += "|to"  # "I prefer tea to coffee", but not "I prefer to walk to work"
     versus = re.match(rf"(.+?)\s+(?:{than})\s+(.+)$", raw, re.IGNORECASE)
     if versus:
@@ -208,7 +209,9 @@ def _handle_like(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
             _prefer(graph, value, priority="high", over=clean(versus.group(2)).lower())
         return
     for value in split_values(raw):
-        _prefer(graph, value)
+        # "I prefer coffee" after "I prefer tea over coffee" reverses the comparison.
+        over = reversed_comparison(graph, value) if prefers else None
+        _prefer(graph, value, priority="high" if over else "low", over=over)
 
 
 def _handle_dislike(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
@@ -454,7 +457,7 @@ def _handle_budget(m: Match[str], graph: KnowledgeGraph, text: str) -> None:
             delta = -delta
         current = graph.compute_budget_state()["total"]
         if current:
-            graph.set_budget_total(current + delta)
+            graph.set_budget_total(max(current + delta, 0))
         return
     for pattern in _BUDGET_RES:
         found = pattern.search(sentence)
@@ -557,7 +560,7 @@ def build_rules() -> List[EntityRule]:
         rule("constraint", rf"{I_AM}\s+interested\s+in\s+(.+)", _handle_interest),
         rule("constraint", r"\b(?:prefer|want)\s+warm\s+weather\b", _constraint("weather_preference", "prefer_warm")),
         # Work, home and identity
-        rule("fact", r"\bmy\s+name\s+is\s+([A-Za-z]+)\b", _handle_name),
+        rule("fact", r"\bmy\s+name\s+is\s+([^\W\d_]+(?:['’-][^\W\d_]+)*)\b", _handle_name),
         rule("organization",
              r"\bI\s+(?:(?:now|currently|just)\s+)?(?:work|started\s+working|am\s+working)\s+(?:now\s+)?(?:at|for)\s+(.+)",
              _handle_employer),

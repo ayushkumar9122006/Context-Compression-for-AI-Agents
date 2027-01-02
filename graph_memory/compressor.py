@@ -158,8 +158,8 @@ def _constraint_items(graph: KnowledgeGraph) -> Iterable[MemoryItem]:
 def _budget_items(graph: KnowledgeGraph) -> Iterable[MemoryItem]:
     expenses = graph.query("expense", status=STATUS_ACTIVE)
     budget = graph.compute_budget_state()
-    if budget["total"] or budget["spent"]:
-        node = graph._active_budget()
+    node = graph._active_budget()
+    if node or budget["spent"]:
         nodes = ([node] if node else []) + expenses
         currency = f" {node.data['currency']}" if node and node.data.get("currency") else ""
         text = f"spent={_money(budget['spent'])}"

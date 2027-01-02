@@ -82,3 +82,23 @@ def test_provenance_points_to_the_source_turns():
     (node,) = mem.graph.query("constraint")
     assert node.sources == [1, 2]
     assert mem.provenance(node)[0] == "User: I'm vegan"
+
+
+def test_retraction_later_in_the_same_turn():
+    mem = memory("I work at Google. I left Google. I'm going to Rome. Forget Rome.")
+    assert targets(mem, "person", "user", "works_at") == set()
+    assert not names(mem, "city")
+
+
+def test_quitting_a_job_at_an_employer():
+    assert targets(memory("I work at Acme.", "I quit my job at Acme."), "person", "user", "works_at") == set()
+
+
+@pytest.mark.parametrize("text", ["Actually I prefer coffee.", "I prefer coffee over tea."])
+def test_reversed_comparison_replaces_the_old_one(text):
+    context = memory("I prefer tea over coffee.", text).compressed_context()
+    assert "coffee (over tea)" in context and "tea (over coffee)" not in context
+
+
+def test_liking_the_other_option_is_not_a_reversal():
+    assert "tea (over coffee)" in memory("I prefer tea over coffee.", "I like coffee.").compressed_context()

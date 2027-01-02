@@ -100,3 +100,22 @@ def test_random_input_keeps_the_graph_consistent():
         assert mem.compress(max_tokens=limit).tokens <= limit
         clone = GraphMemoryModule(graph=KnowledgeGraph.from_dict(mem.graph.to_dict()))
         assert clone.compressed_context() == mem.compressed_context()
+
+
+@pytest.mark.parametrize("args", [["--budget", "-5"], ["--tokenizer", "nope"]])
+def test_cli_rejects_bad_options(monkeypatch, capsys, args):
+    with pytest.raises(SystemExit) as e:
+        run_cli(monkeypatch, capsys, [], *args)
+    assert e.value.code == 2
+
+
+def test_cli_forget_keeps_health_facts_and_survives_binary_files(monkeypatch, capsys, tmp_path):
+    f = tmp_path / "bad.json"
+    f.write_bytes(b"\xff\xfe")
+    out = run_cli(
+        monkeypatch, capsys,
+        ["I'm allergic to peanuts. I'm going to Rome.", "/forget peanuts", "/forget Rome", f"/load {f}", "/memory", "exit"],
+    )  # fmt: skip
+    assert "0 node(s) invalidated" in out and "1 node(s) invalidated" in out and "Could not load" in out
+    memory_block = out.split("ACTIVE MEMORY")[1]
+    assert "allergy: peanuts" in memory_block and "- Rome" in memory_block.split("REJECTED")[1]

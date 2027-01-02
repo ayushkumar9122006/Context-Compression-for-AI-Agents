@@ -7,7 +7,8 @@ import logging
 
 from graph_memory import GraphIntegrityError, GraphMemoryModule, get_counter
 from graph_memory.context_extractor_gemini import GeminiExtractor
-from graph_memory.graph import STATUS_ACTIVE
+from graph_memory.graph import STATUS_ACTIVE, STATUS_INVALIDATED
+from graph_memory.invalidation import check_invalidation
 from graph_memory.llm_gemini import generate_content
 from graph_memory.llm_http import LLMError
 from graph_memory.llm_openai import create_response
@@ -425,7 +426,10 @@ def run_command(line: str, mem: GraphMemoryModule) -> tuple[str, GraphMemoryModu
         lines = [f"- [{h.score:.2f}] {h.item.section}: {h.item.key + '=' if h.item.key else ''}{h.item.text}" for h in hits]
         return "\n".join(lines) or "No matching memories.", mem
     if cmd == "forget" and arg:
-        return f"{mem.graph.invalidate_subtree(entity_name=arg)} node(s) invalidated.", mem
+        before = {n.id for n in mem.graph.nodes.values() if n.status == STATUS_INVALIDATED}
+        check_invalidation(f"forget {arg}", mem.graph)
+        changed = sum(n.status == STATUS_INVALIDATED and n.id not in before for n in mem.graph.nodes.values())
+        return f"{changed} node(s) invalidated.", mem
     if cmd in {"save", "load"} and arg:
         try:
             if cmd == "save":
@@ -480,7 +484,13 @@ def main() -> None:
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s %(message)s")
 
-    mem = GraphMemoryModule(counter=get_counter(args.tokenizer), max_context_tokens=args.budget)
+    if args.budget is not None and args.budget < 0:
+        ap.error("--budget must not be negative")
+    try:
+        counter = get_counter(args.tokenizer)
+    except (ValueError, RuntimeError) as e:
+        ap.error(str(e))
+    mem = GraphMemoryModule(counter=counter, max_context_tokens=args.budget)
     model = args.model or DEFAULT_MODELS.get(args.llm, "")
     if args.extract != "regex":
         # --model names the reply model; it also applies to extraction when both use Google.

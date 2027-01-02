@@ -446,6 +446,6 @@ class KnowledgeGraph:
     def load(cls, path: Union[str, Path]) -> "KnowledgeGraph":
         try:
             raw = json.loads(Path(path).read_text(encoding="utf-8"))
-        except json.JSONDecodeError as e:
+        except (json.JSONDecodeError, UnicodeDecodeError) as e:
             raise GraphIntegrityError(f"Not a JSON file: {e}") from e
         return cls.from_dict(raw)
