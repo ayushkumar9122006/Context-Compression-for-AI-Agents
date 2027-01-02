@@ -57,8 +57,8 @@ Nothing is deleted automatically. `KnowledgeGraph.remove_node` erases a node and
 ## One turn
 
 1. `add_turn` appends the message and sets `graph.current_turn`, which new facts record as their source.
-2. `check_invalidation` runs first, so that "forget Rome, let's do Oslo instead" rejects before it adds.
-3. `extract_entities` runs the rules sentence by sentence.
+2. The turn is processed sentence by sentence. In each, `check_invalidation` runs first, so that "forget Rome, let's do Oslo instead" rejects before it adds.
+3. `extract_entities` then runs the rules on the same sentence.
 4. Optionally, `ingest_user_turn_gemini` asks a model for a patch and applies the supported parts through the same policy. If the call fails, the local result stands.
 
 Assistant turns are stored but not extracted. Tool turns may add activities only, because tool output is untrusted and does not speak for the user.

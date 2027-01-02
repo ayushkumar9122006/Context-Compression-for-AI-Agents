@@ -16,6 +16,7 @@ from .invalidation import check_invalidation
 from .llm_http import LLMError
 from .metrics import measure_compression
 from .retrieval import RetrievedMemory
+from .textutil import sentences
 from .tokenizers import DEFAULT_COUNTER, TokenCounter
 
 logger = logging.getLogger(__name__)
@@ -67,8 +68,10 @@ class GraphMemoryModule:
 
     def ingest_user_turn(self, text: str) -> None:
         self.add_turn("user", text)
-        check_invalidation(text, self.graph)
-        extract_entities(text, self.graph)
+        # Sentence by sentence, so "I work at Acme. I left Acme." is applied in the order it was said.
+        for sentence in sentences(text):
+            check_invalidation(sentence, self.graph)
+            extract_entities(sentence, self.graph)
 
     def ingest_assistant_turn(self, text: str) -> None:
         self.add_turn("assistant", text)
@@ -148,7 +151,7 @@ class GraphMemoryModule:
             data = json.loads(Path(path).read_text(encoding="utf-8"))
             history = [str(t) for t in data["raw_history"]]
             graph = KnowledgeGraph.from_dict(data["graph"])
-        except (KeyError, TypeError, json.JSONDecodeError) as e:
+        except (KeyError, TypeError, json.JSONDecodeError, UnicodeDecodeError) as e:
             raise GraphIntegrityError(f"Not a saved memory file: {e}") from e
         graph.current_turn = len(history) - 1 if history else None
         return cls(graph=graph, raw_history=history, **kwargs)

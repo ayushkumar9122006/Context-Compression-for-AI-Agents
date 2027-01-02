@@ -27,7 +27,7 @@ _NOT_DIET_RE = re.compile(
     re.IGNORECASE,
 )
 _LEFT_JOB_RE = re.compile(
-    r"\bI\s+(?:(?:no\s+longer|don['’]?t)\s+work\s+(?:at|for)|left|quit)\s+(.+)", re.IGNORECASE
+    r"\bI\s+(?:(?:no\s+longer|don['’]?t)\s+work\s+(?:at|for)|(?:left|quit)(?:\s+my\s+(?:job|role|position)\s+(?:at|with))?)\s+(.+)", re.IGNORECASE
 )
 _LEFT_HOME_RE = re.compile(r"\bI\s+(?:no\s+longer|don['’]?t)\s+live\s+in\s+(.+)", re.IGNORECASE)
 

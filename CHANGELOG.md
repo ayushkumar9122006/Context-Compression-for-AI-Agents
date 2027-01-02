@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+* A retraction in the same message as the fact was ignored: "I work at Google. I left Google." still listed Google. Messages are now processed sentence by sentence.
+* "I prefer coffee" after "I prefer tea over coffee" kept both comparisons.
+* "I quit my job at Acme" did not end the employment.
+* Names with an apostrophe, hyphen or accent were cut or missed: "O'Brien" was stored as "O".
+* A budget of 0 was not shown, and reducing a budget could make it negative.
+* CLI: `/forget` turned unknown words into rejected cities, and invalid `--budget` or `--tokenizer` values and non-text files given to `/load` caused a traceback.
+
+### Added
+
+* README: screenshots, workflow diagrams and contribution steps.
+
 ## 0.2.0
 
 ### Fixed

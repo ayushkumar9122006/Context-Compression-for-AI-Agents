@@ -6,6 +6,8 @@
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Runtime dependencies: none](https://img.shields.io/badge/runtime%20dependencies-none-green)
 
+[Screenshots](#screenshots) · [Workflows](#workflows) · [Contributing](#contributing)
+
 [Architecture](docs/ARCHITECTURE.md) · [Algorithm](docs/ALGORITHM.md) · [Evaluation](docs/EVALUATION.md) · [API](docs/API.md) · [Development](docs/DEVELOPMENT.md) · [Security](SECURITY.md)
 
 ## Overview
@@ -20,6 +22,31 @@ It runs locally with the Python standard library. OpenAI, Gemini and Gemma are o
 | Free phrasing the rules were not tuned on (8 conversations) | **5% of facts kept.** Regex rules miss most of it. See [Limitations](#limitations) |
 
 ![Facts retained at equal token budgets](docs/images/retention_by_budget.png)
+
+## Screenshots
+
+Real output of the bundled commands. Everything here runs offline, without an API key.
+
+**Chat session** (`python -m scripts.chat_cli`): the memory grows more slowly than the transcript.
+
+![Chat session with token savings after each turn](docs/images/screenshots/chat-session.png)
+
+**Inspecting the memory**: `/memory` shows each fact with its source turns, and `/graph all` shows that the old employer and the rejected city are kept as history.
+
+![Compressed memory, query result and knowledge graph](docs/images/screenshots/memory-and-graph.png)
+
+<details>
+<summary><b>More: evaluation demo, tests and validation suite</b></summary>
+
+`python -m scripts.eval_demo`
+
+![Evaluation demo output](docs/images/screenshots/eval-demo.png)
+
+`python -m pytest`, `ruff check .`, `mypy` and `python -m scripts.validation_suite`
+
+![Test, lint, type check and validation output](docs/images/screenshots/tests-and-validation.png)
+
+</details>
 
 ## Problem
 
@@ -70,11 +97,60 @@ flowchart TD
 
 ## How it works
 
-1. `ingest_user_turn(text)` appends the turn and first applies retractions ("forget Rome", "I'm no longer vegan").
-2. Nearly 60 compiled rules run on each sentence. Questions are skipped, except for rules where a question can state a fact ("Can you plan a trip to Paris?").
+1. `ingest_user_turn(text)` appends the turn and goes through it sentence by sentence. Each sentence first applies its retractions ("forget Rome", "I'm no longer vegan").
+2. Nearly 60 compiled rules then run on the sentence. Questions are skipped, except for rules where a question can state a fact ("Can you plan a trip to Paris?").
 3. Each fact goes through the update policy. `works_at`, `location` and similar hold one value, so a new one supersedes the old. Allergies accumulate.
 4. `compress(max_tokens, query)` turns the graph into items and adds whole items while they fit: health facts, then query matches, then hard constraints, commitments, context, details and background.
 5. Anything left out is returned in `omitted`, and `omitted_critical` flags missing health facts or hard constraints.
+
+## Workflows
+
+### One agent turn
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant A as Your agent
+    participant M as GraphMemoryModule
+    participant L as LLM
+    U->>A: message
+    A->>M: ingest_user_turn(message)
+    M->>M: retract, extract, merge or supersede
+    A->>M: agent_context(query=message, max_tokens=200)
+    M-->>A: active memory + recent messages
+    A->>L: system prompt with context, message
+    L-->>A: reply
+    A->>M: ingest_assistant_turn(reply)
+    A-->>U: reply
+```
+
+### Life of a fact
+
+```mermaid
+stateDiagram-v2
+    [*] --> active: stated
+    [*] --> historical: "I used to work at Acme"
+    active --> superseded: a newer value arrives
+    active --> invalidated: "forget Rome"
+    superseded --> active: stated again
+    invalidated --> active: stated again
+```
+
+Only active facts are presented as current. The others stay in the graph, and the most recent ones appear under `HISTORY` or `REJECTED`.
+
+### Development and CI
+
+```mermaid
+flowchart LR
+    B[Branch] --> C[Change + test] --> K[pytest, ruff, mypy] --> P[Pull request]
+    P --> L[CI lint<br/>Ruff, mypy]
+    P --> T[CI test<br/>Python 3.10 to 3.13<br/>+ offline benchmark]
+    L --> R[Review]
+    T --> R
+    R --> M[Merge to main]
+```
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and on every push to `main`. It needs no API keys.
 
 ## Metrics
 
@@ -270,7 +346,31 @@ Method, per-scenario results and caveats: [docs/EVALUATION.md](docs/EVALUATION.m
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Conversations that the rules miss are especially useful.
+Contributions are welcome. Sentences that the rules miss are especially useful, because recall on free phrasing is the weakest part of the project.
+
+1. Open an issue first for larger changes.
+2. Fork the repository and create a branch: `git checkout -b fix/short-description`.
+3. Install the development tools: `pip install -e ".[dev]"`.
+4. Make the change and add a test. A bug fix should come with a test that failed before.
+5. Run the checks that CI runs:
+
+   ```bash
+   python -m pytest
+   ruff check .
+   mypy
+   python -m benchmarks.evaluate
+   ```
+
+6. Describe behaviour changes in [CHANGELOG.md](CHANGELOG.md) and open a pull request.
+
+| I want to... | Start here |
+|---|---|
+| Report a sentence that is missed or misread | [Open an issue](https://github.com/ayushkumar9122006/Context-Compression-for-AI-Agents/issues) with the sentence and what should be stored. Invent the details; never post real conversations |
+| Add an extraction rule | [Adding an extraction rule](docs/DEVELOPMENT.md#adding-an-extraction-rule) |
+| Add a benchmark conversation | [docs/EVALUATION.md](docs/EVALUATION.md) |
+| Report a security problem | [SECURITY.md](SECURITY.md) |
+
+The full guide is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

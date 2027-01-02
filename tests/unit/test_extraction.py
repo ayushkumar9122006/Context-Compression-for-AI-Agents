@@ -192,3 +192,13 @@ def test_assistant_turns_are_not_extracted():
     mem = GraphMemoryModule()
     mem.ingest_turn("assistant", "I'm vegan and I live in Oslo")
     assert not mem.graph.nodes
+
+
+@pytest.mark.parametrize("name", ["O'Brien", "Anne-Marie", "José"])
+def test_names_with_punctuation_and_accents(name):
+    assert values(memory(f"My name is {name}."), "name", "fact") == {name}
+
+
+def test_zero_budget_is_shown_and_cuts_stop_at_zero():
+    assert "BUDGET total=0" in memory("My budget is $0.").compressed_context()
+    assert "BUDGET total=0" in memory("My budget is $300.", "Reduce the budget by $500.").compressed_context()

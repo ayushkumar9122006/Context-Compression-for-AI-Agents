@@ -80,6 +80,15 @@ def assert_value(
     return node
 
 
+def reversed_comparison(graph: KnowledgeGraph, value: str) -> Optional[str]:
+    """What the user preferred over ``value`` until now, or ``None``."""
+    for node in graph.iter_type("constraint", status=STATUS_ACTIVE):
+        d = node.data
+        if d.get("kind") == "preference" and not d.get("owner") and _norm(str(d.get("over") or "")) == _norm(value):
+            return str(d["value"])
+    return None
+
+
 def set_preference(
     graph: KnowledgeGraph,
     category: str,
@@ -90,7 +99,11 @@ def set_preference(
     over: Optional[str] = None,
     status: str = STATUS_ACTIVE,
 ) -> Optional[Node]:
-    """Record a like. An active dislike of the same thing by the same person is superseded."""
+    """Record a like. An active dislike of the same thing by the same person is superseded.
+
+    ``over`` names the less preferred option. An earlier comparison the other way round is demoted
+    to a plain like, so the memory never holds "tea over coffee" and "coffee over tea" together.
+    """
     category = category.strip().lower() or "general"
     value = " ".join(value.split()).strip(" .,!?:;").lower()
     if not value:
@@ -105,6 +118,16 @@ def set_preference(
         data["owner"] = owner
     if over:
         data["over"] = over
+        for other in graph.iter_type("constraint", status=STATUS_ACTIVE):
+            d = other.data
+            if (
+                d.get("kind") == "preference"
+                and _norm(str(d.get("owner") or "")) == _norm(owner or "")
+                and _norm(str(d.get("value", ""))) == _norm(over)
+                and _norm(str(d.get("over") or "")) == _norm(value)
+            ):
+                del d["over"]
+                d["priority"] = "low"
     parts = ["preference", owner, category, value] if owner else ["preference", category, value]
     node = graph.upsert("constraint", ":".join(p for p in parts if p), status=status, data=data)
     opposite = graph.find_by_type_name("constraint", ":".join(p for p in ("aversion", owner, value) if p))
